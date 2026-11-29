@@ -1407,7 +1407,6 @@ function asinCard(id, row) {
 }
 
 /* ══ ANALYZER (Keepa) — self-contained, never writes to any sourcing field ══ */
-const KEEPA_API_KEY = '3aq7cr8atsqmkqus7ap9g74dfk70om4e26ts9f63j0sel4egmipd8bc2q447th2l'; // TODO: move behind a proxy before wider rollout
 const KEEPA_DOMAIN = 2; // 2 = amazon.co.uk
 let _analyzerState = { id: null, asin: null, costOfUnit: '', costOfSale: '', loading: false, error: null };
 let _analyzerCache = {}; // session-only — lives in memory, cleared on page reload, never touches Supabase
@@ -1421,9 +1420,15 @@ function keepaPriceToGBP(v) {
   return v / 100; // verify this scaling against a real response
 }
 async function fetchKeepaProduct(asin) {
-  const url = `https://api.keepa.com/product?key=${KEEPA_API_KEY}&domain=${KEEPA_DOMAIN}&asin=${encodeURIComponent(asin)}&stats=30&offers=20&buybox=1&stock=1&history=1&rating=1`;
-  const res = await fetch(url);
+  // Keepa key lives server-side; the keepa-proxy function calls Keepa for us
+  const { data: { session } } = await sb.auth.getSession();
+  const res = await fetch('https://mbmgcqknbajwndiveewf.supabase.co/functions/v1/keepa-proxy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+    body: JSON.stringify({ asin })
+  });
   const data = await res.json();
+  if (data && data.error && !data.products) throw new Error(data.error);
   if (!data.products || !data.products.length) throw new Error('ASIN not found or Keepa returned no data');
   return data.products[0];
 }
