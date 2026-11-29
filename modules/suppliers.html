@@ -806,6 +806,21 @@ html,body{font-family:var(--font);font-size:14px;color:var(--text);background:va
 .sc-px .px-rejd{color:#94a3b8}
 .sc-px .px-rejd s{text-decoration-thickness:1.5px;text-decoration-color:#cbd5e1}
 .sc-px .px-rejtag{display:inline-flex;align-items:center;height:15px;padding:0 6px;margin-left:5px;border-radius:4px;background:#f1f5f9;border:1px solid #e2e8f0;color:#94a3b8;font-size:9.5px;font-weight:700;letter-spacing:.2px}
+
+/* Cashback card (under the catalog progress ring) */
+.sc-cb{background:#fff;border:1px solid #e2e8f0;border-radius:var(--r);padding:10px 12px 11px;margin-bottom:7px;animation:fadeSlideUp .3s .04s ease both;transition:border-color .15s,box-shadow .15s}
+.sc-cb:hover{border-color:#cbd5e1;box-shadow:0 2px 6px rgba(15,23,42,.05)}
+.sc-cb-h{display:flex;align-items:center;gap:5px;font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;margin-bottom:8px}
+.sc-cb-h svg{width:11px;height:11px}
+.sc-cb-body{display:flex;align-items:stretch;gap:10px}
+.sc-cb-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.sc-cb-div{width:1px;background:#eef1f5}
+.sc-cb-kv{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;color:#64748b;min-height:20px}
+.sc-cb-kv b{font-size:13px;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.sc-cb-kv .sc-cb-pct{color:var(--role,#1847d4)}
+.sc-cb-kv .sc-badge{font-size:10.5px}
+.sc-kpi-grid.sc-kpi-3 .sc-kpi:first-child{grid-column:1/-1}
+.sc-cb-kv .sc-badge{white-space:nowrap}
 </style>
 
 
@@ -883,10 +898,6 @@ html,body{font-family:var(--font);font-size:14px;color:var(--text);background:va
         <div class="sc-input-prefix"><span>£</span><input type="number" id="efMOQ" placeholder="5000" min="0" step="1"></div>
       </div>
       <div class="sc-field-group">
-        <label>Cash Back (%)</label>
-        <div class="sc-input-suffix"><input type="number" id="efCashBack" placeholder="e.g. 5" min="0" max="100" step="0.1"><span>%</span></div>
-      </div>
-      <div class="sc-field-group">
         <label>Account Limit</label>
         <select id="efAccountLimit">
           <option value="">—</option>
@@ -901,6 +912,29 @@ html,body{font-family:var(--font);font-size:14px;color:var(--text);background:va
           <option value="Yes">Yes</option>
           <option value="No">No</option>
         </select>
+      </div>
+    </div>
+    <div class="sc-section-label" style="margin-top:6px">Cashback</div>
+    <div class="sc-form-grid">
+      <div class="sc-field-group">
+        <label>Pallet</label>
+        <input type="number" id="efPallet" placeholder="e.g. 10" min="0" step="any">
+      </div>
+      <div class="sc-field-group">
+        <label>Layer</label>
+        <input type="number" id="efLayer" placeholder="e.g. 4" min="0" step="any">
+      </div>
+      <div class="sc-field-group">
+        <label>Discount</label>
+        <select id="efDiscount" onchange="scSyncDiscountField()">
+          <option value="">—</option>
+          <option value="Yes">Yes</option>
+          <option value="No">No</option>
+        </select>
+      </div>
+      <div class="sc-field-group" id="efDiscountAmtWrap" hidden style="display:none">
+        <label>Discount amount (%)</label>
+        <div class="sc-input-suffix"><input type="number" id="efDiscountAmt" placeholder="e.g. 2.5" min="0" max="100" step="0.1"><span>%</span></div>
       </div>
     </div>
     <div class="sc-section-label">Contact Details</div>
@@ -1406,14 +1440,31 @@ function renderSupplierCard(s){
   el.appendChild(prog);
   scRenderSupProgress();
 
+  // Cashback: Pallet & Layer | Discount & amount
+  const cbEl=document.createElement('div');
+  cbEl.className='sc-cb';
+  const num=v=>v==null||v===''?'—':Number(v).toLocaleString('en-GB',{maximumFractionDigits:2});
+  const discOn=s.discount===true;
+  cbEl.innerHTML=`<div class="sc-cb-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Cashback</div>
+    <div class="sc-cb-body">
+      <div class="sc-cb-side">
+        <div class="sc-cb-kv"><span>Pallet</span><b>${num(s.pallet)}</b></div>
+        <div class="sc-cb-kv"><span>Layer</span><b>${num(s.layer)}</b></div>
+      </div>
+      <div class="sc-cb-div"></div>
+      <div class="sc-cb-side">
+        <div class="sc-cb-kv"><span>Discount</span>${s.discount==null?'<b>—</b>':yesNoBadge(s.discount)}</div>
+        <div class="sc-cb-kv"><span>Amount</span><b class="${discOn&&s.discount_amount!=null?'sc-cb-pct':''}">${discOn&&s.discount_amount!=null?num(s.discount_amount)+'%':'—'}</b></div>
+      </div>
+    </div>`;
+  el.appendChild(cbEl);
+
   // KPIs
   const moqVal=s.moq?'£'+parseFloat(s.moq).toLocaleString('en-GB'):'—';
-  const cashBackVal=s.cash_back!=null?s.cash_back+'%':'—';
   const kgrid=document.createElement('div');
-  kgrid.className='sc-kpi-grid';
+  kgrid.className='sc-kpi-grid sc-kpi-3';
   kgrid.innerHTML=
     kpi('MOQ',moqVal,'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/></svg>')
-    +kpi('Cash Back',cashBackVal,'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>')
     +kpiRaw('Account',yesNoBadge(s.account_limit),'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>')
     +kpiRaw('Card',yesNoBadge(s.card),'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>');
   el.appendChild(kgrid);
@@ -1583,7 +1634,7 @@ const newItems=fresh.filter(r=>{
   const card=document.getElementById('scSupCard');
 
   // Find the element after the KPI grid — everything from kpi-grid down
-  const sections=card.querySelectorAll('.sc-prog,.sc-kpi-grid,.sc-detail-section');
+  const sections=card.querySelectorAll('.sc-prog,.sc-cb,.sc-kpi-grid,.sc-detail-section');
   // Animate them out
   sections.forEach(el=>{
     el.style.transition='opacity .22s,transform .22s';
@@ -1747,6 +1798,13 @@ function downloadInsightPDF(type,sid){
 }
 
 /* ── EDIT/ADD SUPPLIER DRAWER ── */
+function scNumOrNull(id){const v=document.getElementById(id).value.trim();if(v==='')return null;const n=parseFloat(v);return isNaN(n)?null:n;}
+// Discount amount only shows when Discount = Yes
+function scSyncDiscountField(){
+  const yes=document.getElementById('efDiscount')?.value==='Yes';
+  const w=document.getElementById('efDiscountAmtWrap');if(w){w.hidden=!yes;w.style.display=yes?'':'none';}
+}
+window.scSyncDiscountField=scSyncDiscountField;
 function openEditDrawer(sid){
   const s=allSuppliers.find(x=>x.supplier_id===sid);
   if(!s)return;
@@ -1754,7 +1812,11 @@ function openEditDrawer(sid){
   document.getElementById('scEditDrawerTitle').textContent='Edit — '+s.name;
   document.getElementById('efName').value=s.name||'';
   document.getElementById('efMOQ').value=s.moq!=null?s.moq:'';
-  document.getElementById('efCashBack').value=s.cash_back!=null?s.cash_back:'';
+  document.getElementById('efPallet').value=s.pallet!=null?s.pallet:'';
+  document.getElementById('efLayer').value=s.layer!=null?s.layer:'';
+  document.getElementById('efDiscount').value=s.discount===true?'Yes':s.discount===false?'No':'';
+  document.getElementById('efDiscountAmt').value=s.discount_amount!=null?s.discount_amount:'';
+  scSyncDiscountField();
   document.getElementById('efAccountLimit').value=s.account_limit||'';
   document.getElementById('efCard').value=s.card===true||s.card==='Yes'?'Yes':s.card===false||s.card==='No'?'No':'';
   document.getElementById('efContact').value=s.contact||'';
@@ -1769,7 +1831,8 @@ function openEditDrawer(sid){
 function openAddDrawer(){
   editingSupId=null;
   document.getElementById('scEditDrawerTitle').textContent='Add Supplier';
-  ['efName','efMOQ','efCashBack','efContact','efWhatsApp','efNotes','efWebsite','efLoginUsername','efLoginPassword'].forEach(id=>document.getElementById(id).value='');
+  ['efName','efMOQ','efPallet','efLayer','efDiscountAmt','efContact','efWhatsApp','efNotes','efWebsite','efLoginUsername','efLoginPassword'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('efDiscount').value='';scSyncDiscountField();
   document.getElementById('efAccountLimit').value='';
   document.getElementById('efCard').value='';
   document.getElementById('scEditDrawerOverlay').classList.add('open');
@@ -1789,7 +1852,10 @@ async function saveSupplierEdit(){
   const payload={
     name,
     moq: document.getElementById('efMOQ').value.trim()||null,
-    cash_back: document.getElementById('efCashBack').value.trim()||null,
+    pallet: scNumOrNull('efPallet'),
+    layer: scNumOrNull('efLayer'),
+    discount: document.getElementById('efDiscount').value==='Yes'?true:document.getElementById('efDiscount').value==='No'?false:null,
+    discount_amount: document.getElementById('efDiscount').value==='Yes'?scNumOrNull('efDiscountAmt'):null,
     account_limit: document.getElementById('efAccountLimit').value||null,
     card: document.getElementById('efCard').value||null,
     contact: document.getElementById('efContact').value.trim()||null,
@@ -1801,7 +1867,6 @@ async function saveSupplierEdit(){
     last_updated: new Date().toISOString(),
   };
   if(payload.moq) payload.moq=parseFloat(payload.moq)||null;
-  if(payload.cash_back) payload.cash_back=parseFloat(payload.cash_back)||null;
 
   try{
     if(editingSupId){
