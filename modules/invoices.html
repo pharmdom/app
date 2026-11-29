@@ -896,15 +896,11 @@ async function sendEmail(){
     <td style="padding:10px 12px;border-bottom:1px solid #f1f5f9;font-weight:700;color:#0f172a;text-align:right">£${Number(l.lineTotal||0).toFixed(2)}</td>
   </tr>`).join('');
 
-  // NOTE: Email sending requires a Supabase Edge Function or your own SMTP relay.
-  // The old Apps Script emailInvoice function handled this. To migrate fully,
-  // you need to create a Supabase Edge Function called "send-invoice-email".
-  // For now we'll show a helpful message if no edge function is configured.
-  
-const API_URL = 'https://script.google.com/macros/s/AKfycbwkNSoXzt19aH4dig7U6KhI-gDylEH3A61Tyct1VNCT-TxGLrlqyN3BTCL9nNu1Ycq6/exec';
+  // Sent through the invoice-email server function, which holds the Apps Script
+  // address and its shared secret, and only allows users with Invoices access.
 try{
-  const res=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({
-    action:'emailInvoice',
+  const { data: { session } } = await sb.auth.getSession();
+  const res=await fetch('https://mbmgcqknbajwndiveewf.supabase.co/functions/v1/invoice-email',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session?.access_token}`},body:JSON.stringify({
     to,cc,subject,body,
     pdfBase64,
     pdfFilename:(inv.invoiceNumber||'invoice')+'.pdf',
