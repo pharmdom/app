@@ -384,6 +384,8 @@ html,body{font-family:var(--font);font-size:14px;color:var(--text);background:va
 .sc-hdr-btn.sc-role-solid{background:var(--role,#1847d4);border-color:var(--role,#1847d4);color:#fff;box-shadow:0 2px 8px var(--role-glow,rgba(24,71,212,.25));}
 .sc-hdr-btn.sc-role-solid:hover{background:var(--role,#1847d4);color:#fff;filter:brightness(1.08);border-color:var(--role,#1847d4);}
 .cat-cost{display:inline-flex;font-size:12px;font-weight:800;color:var(--green);background:var(--green-bg);border:1px solid var(--green-bd);padding:2px 9px;border-radius:100px}
+.cat-cost-note{display:inline-flex;align-items:center;margin-left:5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:700;color:#92400e;background:#fffbeb;border:1px solid #fde68a;padding:1px 8px;border-radius:100px;vertical-align:middle}
+.cat-cost-note.solo{margin-left:0}
 .cat-cost.empty{background:transparent;border-color:transparent;color:var(--text4);font-weight:500;font-size:11px}
 .sc-status-sel{padding:3px 8px;border-radius:100px;font-size:10.5px;font-weight:700;font-family:var(--font);border:1.5px solid var(--border);background:var(--surface2);color:var(--text3);cursor:pointer;outline:none;-webkit-appearance:none;appearance:none;transition:all .15s;min-width:90px;}
 .sc-status-sel:focus{border-color:var(--accent)}
@@ -1232,6 +1234,15 @@ function pDone(){clearInterval(_pt);const b=document.getElementById('scPbar');b.
 /* ── HELPERS ── */
 function getCatalogEffectiveCost(r){ return r.cost; }
 function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+/* Cost cell: the price pill, plus the upload's text (e.g. TBC) when the file had words instead of a price */
+function scCostCell(r,cost,priceIndicator){
+  const note=r.cost_note?String(r.cost_note):'';
+  const pill=`<span class="cat-cost${!cost?' empty':''}${r.status==='New price'&&r.old_cost!=null?(parseFloat(r.cost||0)-parseFloat(r.old_cost||0))>0?' red-pill':' green-pill':''}">${priceIndicator}${cost?'£'+cost:'—'}</span>`;
+  if(!note)return pill;
+  const tip=`From the uploaded file: ${note}`+(cost?' (the price shown is the last readable one)':'');
+  if(!cost)return `${priceIndicator}<span class="cat-cost-note solo" title="${esc(tip)}">${esc(note)}</span>`;
+  return pill+`<span class="cat-cost-note" title="${esc(tip)}">${esc(note)}</span>`;
+}
 function fmtCost(v){const n=parseFloat(v);return isNaN(n)?null:n.toFixed(2);}
 
 /* ── INIT ── */
@@ -2018,7 +2029,7 @@ html+=`<tr data-kid="${id}" style="animation-delay:${Math.min(i,20)*0.02}s">
   ${scEanHtml(ean)}
 </td>
       <td class="sc-pn-td" style="max-width:0"><div class="sc-pn" title="${esc(r.product_name||'')}">${esc(r.product_name||'—')}</div>${scPxCell(r)}</td>
-      <td><span class="cat-cost${!cost?' empty':''}${r.status==='New price'&&r.old_cost!=null?(parseFloat(r.cost||0)-parseFloat(r.old_cost||0))>0?' red-pill':' green-pill':''}">${priceIndicator}${cost?'£'+cost:'—'}</span></td>
+      <td>${scCostCell(r,cost,priceIndicator)}</td>
       <td>
         <select class="sc-status-sel ${statusCls}" id="status_${id}" onchange="updateStatus('${id}',this.value)" onclick="event.stopPropagation()">
           <option value="" ${!status?'selected':''}>—</option>
@@ -2881,7 +2892,7 @@ function renderAllCatalog(){
         <td class="sc-pn-td" style="max-width:200px"><div class="sc-pn" title="${esc(r.product_name||'')}">${esc(r.product_name||'—')}</div>${scPxCell(r)}</td>
         <td style="font-size:11.5px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.category||'').trim())}">${esc((r.category||'').trim()||'—')}</td>
         <td style="font-size:11.5px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.supplier_name||'—')}</td>
-        <td><span class="cat-cost${!cost?' empty':''}${r.status==='New price'&&r.old_cost!=null?(parseFloat(r.cost||0)-parseFloat(r.old_cost||0))>0?' red-pill':' green-pill':''}">${priceIndicator}${cost?'£'+cost:'—'}</span></td>
+        <td>${scCostCell(r,cost,priceIndicator)}</td>
         <td>
           <select class="sc-status-sel ${statusCls}" id="ac_status_${rid}" onchange="updateStatus('${rid}',this.value)">
             <option value="" ${!status?'selected':''}>—</option>
@@ -3237,7 +3248,7 @@ async function doImport(){
 const tid=toast('Analysing '+importRows.length+' rows…','loading',0);
   try{
     // Fetch existing rows for this supplier to check duplicates
-    const{data:existing}=await sb.from('catalog').select('id,ean,cost,supplier_id').eq('supplier_id',importSupId);
+    const{data:existing}=await sb.from('catalog').select('id,ean,cost,cost_note,supplier_id').eq('supplier_id',importSupId);
     const existingMap={};
     (existing||[]).forEach(r=>{
       const k=normEan(r.ean);
@@ -3259,12 +3270,13 @@ const tid=toast('Analysing '+importRows.length+' rows…','loading',0);
   const eanRaw=String(getVal(row,'ean')||'').replace(/\.0+$/,'').trim().replace(/[\s\-]/g,'');
   const ean=/^\d{6,14}$/.test(eanRaw)?eanRaw:null;
   const product_name=getVal(row,'product_name')||null;
-  const costTxt=getVal(row,'cost');
+  const costTxt=String(getVal(row,'cost')||'').trim();
   const cost=scParseMoney(costTxt);
-  if(cost==null&&String(costTxt).trim()!=='')badPrice++;
+  const cost_note=cost==null&&costTxt!==''?costTxt.slice(0,60):null;   // e.g. TBC, POA — shown on the line
+  if(cost_note)badPrice++;
   if(!ean||!product_name){skippedIncomplete++;return;}
       validRows.push({
-        ean,product_name,cost,
+        ean,product_name,cost,cost_note,
         code:getVal(row,'code')||null,
         case_size:getVal(row,'case_size')||null,
         category:getVal(row,'category')||row['__detectedCategory']||null,
@@ -3288,7 +3300,7 @@ validRows.forEach((row,i)=>{if(seenEans.get(normEan(row.ean))===i)deduped.push(r
 const toInsertNew=[];
 const toUpdate=[];
 let skipped=0;
-let idCounter=maxNum,keptCost=0;
+let idCounter=maxNum,keptCost=0;const noteSet=[];
 
 deduped.forEach(row=>{
       const eanKey=normEan(row.ean);
@@ -3297,10 +3309,14 @@ deduped.forEach(row=>{
         row.id='CAT-'+String(++idCounter).padStart(4,'0');
         toInsertNew.push(row);return;
       }
-      if(row.cost==null||isNaN(row.cost)){keptCost++;skipped++;return;}   // no readable price in the file: keep the current cost
+      if(row.cost==null||isNaN(row.cost)){                              // no readable price in the file: keep the current cost
+        keptCost++;skipped++;
+        if(row.cost_note&&row.cost_note!==(match.cost_note||''))noteSet.push({id:match.id,note:row.cost_note});   // …and show the file's text next to it
+        return;
+      }
       const oldCost=parseFloat(match.cost)||0;
       const newCost=row.cost;
-      if(Math.abs(oldCost-newCost)<0.005){skipped++;return;}
+      if(Math.abs(oldCost-newCost)<0.005){skipped++;if(match.cost_note)noteSet.push({id:match.id,note:null});return;}
       toUpdate.push({id:match.id,oldCost,newCost,row});
     });
 
@@ -3345,6 +3361,7 @@ if(toUpdate.length){
   const updatePayload=toUpdate.map(u=>({
   id:u.id,
   cost:u.newCost,
+  cost_note:null,
   old_cost:u.oldCost,
   date:dateStr,
   status:'New price',
@@ -3355,11 +3372,21 @@ if(toUpdate.length){
 toUpdate.forEach(u=>{
   [catalogData,allCatalogData].forEach(arr=>{
     const r=arr.find(x=>x.id===u.id);
-    if(r){r.cost=u.newCost;r.old_cost=u.oldCost;r.date=dateStr;r.status='New price';r.agent=null;}
+    if(r){r.cost=u.newCost;r.cost_note=null;r.old_cost=u.oldCost;r.date=dateStr;r.status='New price';r.agent=null;}
   });
   updatedCount++;
 });
 }
+
+        // Text-only cost changes on existing lines (e.g. TBC): price is left as it is
+        if(noteSet.length){
+          const byNote=new Map();noteSet.forEach(n=>{const k=n.note==null?'\u0000':n.note;(byNote.get(k)||byNote.set(k,[]).get(k)).push(n.id);});
+          for(const[k,ids]of byNote){
+            const note=k==='\u0000'?null:k;
+            for(let i=0;i<ids.length;i+=500){const{error}=await sb.from('catalog').update({cost_note:note}).in('id',ids.slice(i,i+500));if(error)throw error;}
+            [catalogData,allCatalogData].forEach(arr=>arr.forEach(r=>{if(ids.includes(r.id))r.cost_note=note;}));
+          }
+        }
 
         allCatalogData.push(...toInsertNew);
         catalogData=allCatalogData.filter(c=>c.supplier_id===importSupId);
@@ -3414,7 +3441,7 @@ function showImportConfirm(newCount,updates,skipped,incomplete,onConfirm,onCance
   body.innerHTML=`
     <div style="margin-bottom:16px">
       <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:12px">Import Summary</div>
-      ${_scImpPriceNote.bad?`<div style="display:flex;gap:8px;align-items:flex-start;background:var(--amber-bg);border:1px solid var(--amber-bd);border-radius:var(--r);padding:9px 12px;margin-bottom:12px;font-size:12px;color:var(--amber);font-weight:600;line-height:1.45"><span>⚠</span><span>${_scImpPriceNote.bad.toLocaleString()} price${_scImpPriceNote.bad!==1?'s':''} in the file couldn't be read.${_scImpPriceNote.kept?` Existing lines keep their current cost.`:''} New lines are added without a cost.</span></div>`:''}
+      ${_scImpPriceNote.bad?`<div style="display:flex;gap:8px;align-items:flex-start;background:var(--amber-bg);border:1px solid var(--amber-bd);border-radius:var(--r);padding:9px 12px;margin-bottom:12px;font-size:12px;color:var(--amber);font-weight:600;line-height:1.45"><span>⚠</span><span>${_scImpPriceNote.bad.toLocaleString()} price${_scImpPriceNote.bad!==1?'s are':' is'} text, not a number (e.g. TBC). The text is shown on the line; existing lines keep their current price, new lines have no price.</span></div>`:''}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;margin-bottom:16px">
         <div style="background:var(--green-bg);border:1px solid var(--green-bd);border-radius:var(--r);padding:10px 12px;text-align:center">
           <div style="font-size:20px;font-weight:800;color:var(--green)">${newCount}</div>
