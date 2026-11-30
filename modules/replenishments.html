@@ -241,16 +241,17 @@
 #rp2 .note-in input{flex:1;border:1px solid var(--bd);border-radius:8px;padding:7px 10px;font-size:12.5px;outline:none;font-family:inherit;background:#fff;color:var(--tx)}
 #rp2 .note-in input:focus{border-color:var(--ac);box-shadow:0 0 0 3px var(--acglow)}
 
-#rp2 .acts{display:grid;grid-template-columns:1.15fr 1.35fr 1fr 1fr;gap:6px;padding:12px 14px;background:var(--sf2);border-top:1px solid var(--bd);position:sticky;bottom:0;z-index:2;border-radius:0 0 16px 16px;box-shadow:0 -8px 16px -12px rgba(15,23,42,.25)}
+#rp2 .acts{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:6px;padding:12px 14px;background:var(--sf2);border-top:1px solid var(--bd);position:sticky;bottom:0;z-index:2;border-radius:0 0 16px 16px;box-shadow:0 -8px 16px -12px rgba(15,23,42,.25)}
 #rp2 .act{display:flex;align-items:center;justify-content:center;gap:5px;padding:9px 6px;white-space:nowrap;border-radius:9px;border:1.5px solid var(--bd);background:#fff;font-size:12.5px;font-weight:700;cursor:pointer;transition:all .15s;color:var(--tx2)}
 #rp2 .act svg{width:14px;height:14px}
 #rp2 .act .kbd{margin-left:2px}
-#rp2 .act.basket{background:var(--ac);border-color:var(--ac);color:#fff}
+#rp2 .act.basket{background:var(--gr);border-color:var(--gr);color:#fff}
 #rp2 .act.basket .kbd{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.3);color:#fff}
-#rp2 .act.basket:hover{background:var(--ac2);border-color:var(--ac2);filter:brightness(1.07);transform:translateY(-1px);box-shadow:0 6px 14px var(--acbd)}
+#rp2 .act.basket:hover{background:var(--gr);border-color:var(--gr);filter:brightness(1.12);transform:translateY(-1px);box-shadow:0 6px 14px rgba(15,122,69,.28)}
 #rp2 .act.na:hover{border-color:var(--sl);color:var(--sl);background:var(--slbg)}
 #rp2 .act.def:hover{border-color:var(--vi);color:var(--vi);background:var(--vibg)}
-#rp2 .act.rej:hover{border-color:var(--rd);color:var(--rd);background:var(--rdbg)}
+#rp2 .act.rej{color:var(--rd);border-color:var(--rdbd);background:var(--rdbg)}
+#rp2 .act.rej:hover{background:var(--rd);border-color:var(--rd);color:#fff;transform:translateY(-1px);box-shadow:0 6px 14px rgba(185,28,28,.22)}
 #rp2 .acts.acts-done{display:flex;align-items:center;gap:12px}
 #rp2 .ad-info{flex:1;min-width:0}
 #rp2 .ad-sup{font-size:13px;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -501,8 +502,7 @@
             <div style="position:relative">
               <button class="iconbtn" title="Keyboard shortcuts" onclick="rp2.kbHelp(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6.01" y2="10"/><line x1="10" y1="10" x2="10.01" y2="10"/><line x1="14" y1="10" x2="14.01" y2="10"/><line x1="18" y1="10" x2="18.01" y2="10"/><line x1="7" y1="14" x2="17" y2="14"/></svg></button>
               <div class="kbhelp" id="rp2KbHelp">
-                <div>Add to Basket <span class="kbd">B</span></div>
-                <div>Not available <span class="kbd">N</span></div>
+                <div>Add to basket <span class="kbd">B</span></div>
                 <div>Defer <span class="kbd">D</span></div>
                 <div>Reject <span class="kbd">R</span></div>
                 <div>Previous / next <span><span class="kbd">←</span> <span class="kbd">→</span></span></div>
@@ -1216,7 +1216,7 @@
             ? `<button class="btn" onclick="rp2.undo('${jsq(x.sku)}')">${IC.undo}Remove from Basket</button>`
             : `<button class="btn" title="Purchased lines are managed in the Basket" onclick="rp2.goBasket()">${IC.basket}Open Basket</button>`}
         </div>`
-      : `<div class="acts">${btn('basket','Basket','B')}${btn('na','Not available','N')}${btn('def','Defer','D')}${btn('rej','Reject','R')}</div>`;
+      : `<div class="acts">${btn('basket','Add to basket','B')}${btn('def','Defer','D')}${btn('rej','Reject','R')}</div>`;
 
     return `<div class="fc" id="rp2Card">
       ${banner}
@@ -1316,7 +1316,7 @@
   }
   async function act(sku, k){
     const x = S.bySku[sku]; if (!x) return;
-    if (k === 'basket') return openBasket(sku);
+    if (k === 'basket') return quickBasket(sku);
     if (x.action === 'basket' || x.action === 'inquire' || x.action === 'pur') return;
     const before = snapshot(x);
     const patch = { action: k, actioned_at: new Date().toISOString(), actioned_by: userName() };
@@ -1348,6 +1348,26 @@
     catch(e) { Object.assign(x, before); renderAll(); toast('Could not undo — please try again', 'err'); }
   }
   function undoLast(){ const u = S.undo.pop(); if (u) undo(u.sku); else toast('Nothing to undo', ''); }
+
+  /* Add to basket: straight in with no supplier (picked later in the Basket) */
+  async function quickBasket(sku){
+    const x = S.bySku[sku]; if (!x) return;
+    if (x.action === 'basket' || x.action === 'inquire' || x.action === 'pur') { toast('Already in the Basket', ''); return; }
+    const own = x.report_cost != null ? Number(x.report_cost) : (x.cost_price != null ? Number(x.cost_price) : null);
+    const cost = own != null && !isNaN(own) ? own : null;
+    const qty = x.order_qty > 0 ? x.order_qty : 0;
+    const now = new Date().toISOString();
+    const patch = { action:'basket', actioned_at:now, actioned_by:userName(), supplier_name:null, order_qty:qty, cost_price:cost, original_cost_price:cost,
+      basket_added_at:now, order_submitted:false, order_cases:null, case_price:null };
+    const before = snapshot(x);
+    if (!S.preview) advanceFrom(sku);
+    S.preview = null;
+    Object.assign(x, patch);
+    S.undo.push({ sku, before });
+    renderAll();
+    try { await patchRow(sku, patch); toast(`Added to Basket · ${qty ? fmtN(qty) + ' units' : 'no quantity yet'} · No supplier`, 'ok', () => undo(sku)); }
+    catch(e) { Object.assign(x, before); renderAll(); toast('Could not add to the Basket — please try again', 'err'); }
+  }
 
   /* basket dialog */
   async function openBasket(sku, supplier, cost){
@@ -1706,8 +1726,8 @@
     else if (k === 'arrowleft') { e.preventDefault(); nav(-1); }
     else if (k === 'z') { e.preventDefault(); undoLast(); }
     else if (k === 'i' && x) { e.preventDefault(); openImg(x.sku); }
-    else if (x && !x.action && ({ b:'basket', n:'na', d:'def', r:'rej' })[k]) { e.preventDefault(); act(x.sku, ({ b:'basket', n:'na', d:'def', r:'rej' })[k]); }
-    else if (x && x.action === 'def' && ({ b:'basket', n:'na', r:'rej' })[k]) { e.preventDefault(); act(x.sku, ({ b:'basket', n:'na', r:'rej' })[k]); }
+    else if (x && !x.action && ({ b:'basket', d:'def', r:'rej' })[k]) { e.preventDefault(); act(x.sku, ({ b:'basket', d:'def', r:'rej' })[k]); }
+    else if (x && x.action === 'def' && ({ b:'basket', r:'rej' })[k]) { e.preventDefault(); act(x.sku, ({ b:'basket', r:'rej' })[k]); }
   };
   document.addEventListener('keydown', window._rp2Key);
   document.addEventListener('click', e => { const h = $('rp2KbHelp'); if (h && !e.target.closest('.kbhelp')) h.classList.remove('open'); if (!e.target.closest('#rp2 .ib')) closeTips(); });
