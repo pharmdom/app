@@ -262,10 +262,6 @@ textarea.inv-editable{min-height:40px;overflow:hidden}
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Download
               </button>
-              <button class="share-dropdown-item" onclick="openEmailModal();closeShareDropdown()">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                Email
-              </button>
             </div>
           </div>
           <button class="btn btn-success btn-sm" id="saveBtn" onclick="saveInvoice()">
@@ -288,30 +284,6 @@ textarea.inv-editable{min-height:40px;overflow:hidden}
           </button>
         </div>
       </div>
-    </div>
-  </div>
-</div>
-
-<!-- EMAIL MODAL -->
-<div class="modal-overlay" id="emailModal">
-  <div class="modal-box">
-    <div class="modal-hero">
-      <button class="modal-hero-close" onclick="closeEmailModal()"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
-      <div class="modal-title">Send Invoice</div>
-      <div class="modal-subtitle" id="emailModalSub">Pharm &amp; Domestic — TOUSIF LTD</div>
-    </div>
-    <div class="modal-body">
-      <div class="form-group"><label>To (recipients) <span style="color:#dc2626">*</span></label><input type="text" id="emailTo" placeholder="email@example.com"></div>
-      <div class="form-group"><label>CC</label><input type="text" id="emailCc" placeholder="cc@example.com"></div>
-      <div class="form-group"><label>Subject <span style="color:#dc2626">*</span></label><input type="text" id="emailSubject"></div>
-      <div class="form-group"><label>Message Body</label><textarea id="emailBody" style="min-height:110px"></textarea></div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-secondary" onclick="closeEmailModal()">Cancel</button>
-      <button class="btn btn-primary" id="sendEmailBtn" onclick="sendEmail()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-        Send Invoice
-      </button>
     </div>
   </div>
 </div>
@@ -353,7 +325,6 @@ let filtered = [];
 let currentInvoice = null;
 let isNew = false;
 let logoBase64 = null;
-let emailAttachFiles = [];
 let _confirmResolve = null;
 
 /* ── HELPERS ── */
@@ -825,109 +796,6 @@ async function downloadPDF(){
   }catch(err){console.error(err);showToast('PDF generation failed','error');}
 }
 
-/* ── PDF BASE64 FOR EMAIL ── */
-async function generatePDFBase64(inv){
-  async function loadScript(src,check){
-    if(check()) return;
-    return new Promise((res,rej)=>{ const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s); });
-  }
-  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>typeof html2canvas!=='undefined');
-  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>typeof window.jspdf!=='undefined');
-  const A4W=794,A4MW=210,A4MH=297;
-  const c=document.createElement('div');
-  c.style.cssText=`position:fixed;left:-9999px;top:0;width:${A4W}px;background:#fff;font-family:'Inter',system-ui,sans-serif;box-sizing:border-box`;
-  c.innerHTML=buildInvoiceHTML(inv,true);
-  document.body.appendChild(c);
-  const paper=c.querySelector('[style*="max-width"]')||c.firstElementChild;
-  if(paper){paper.style.maxWidth='none';paper.style.width='100%';paper.style.border='none';paper.style.borderRadius='0';paper.style.boxShadow='none';paper.style.margin='0';}
-  const imgs=c.querySelectorAll('img');
-  await Promise.all(Array.from(imgs).map(img=>img.complete?Promise.resolve():new Promise(r=>{img.onload=r;img.onerror=r;})));
-  const canvas=await html2canvas(c,{scale:3,useCORS:true,allowTaint:true,backgroundColor:'#ffffff',logging:false,imageTimeout:15000,width:A4W,windowWidth:A4W});
-  document.body.removeChild(c);
-  const{jsPDF}=window.jspdf;
-  const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
-  const imgData=canvas.toDataURL('image/jpeg',0.97);
-  const contentH=(canvas.height/canvas.width)*A4MW;
-  if(contentH<=A4MH){pdf.addImage(imgData,'JPEG',0,0,A4MW,contentH);}
-  else{let y=0;while(y<contentH){pdf.addImage(imgData,'JPEG',0,-y,A4MW,contentH);y+=A4MH;if(y<contentH)pdf.addPage();}}
-  return pdf.output('datauristring').split(',')[1];
-}
-
-/* ── EMAIL MODAL ── */
-function openEmailModal(){
-  if(!currentInvoice) return;
-  emailAttachFiles=[];
-  document.getElementById('emailTo').value='';
-  document.getElementById('emailCc').value='';
-  document.getElementById('emailSubject').value=`Invoice ${currentInvoice.invoiceNumber} from Pharm & Domestic`;
-  document.getElementById('emailBody').value=`Dear ${currentInvoice.clientName||'Customer'},\n\nPlease find attached your invoice ${currentInvoice.invoiceNumber} for the amount of ${fmt(currentInvoice.grandTotal)}.\n\nFor payment, please use the following bank details:\nAccount Name: ${COMPANY.bank.name}\nAccount No.: ${COMPANY.bank.account}\nSort Code: ${COMPANY.bank.sortCode}\n\nIf you have any questions, please do not hesitate to contact us at ${COMPANY.email}.\n\nKind regards,\nPharm & Domestic — TOUSIF LTD`;
-  document.getElementById('emailModalSub').textContent='Invoice '+currentInvoice.invoiceNumber;
-  document.getElementById('emailModal').classList.add('visible');
-}
-function closeEmailModal(){ document.getElementById('emailModal').classList.remove('visible'); }
-
-/* ── SEND EMAIL via Supabase Edge Function ── */
-async function sendEmail(){
-  const to=document.getElementById('emailTo').value.trim();
-  const cc=document.getElementById('emailCc').value.trim();
-  const subject=document.getElementById('emailSubject').value.trim();
-  const body=document.getElementById('emailBody').value.trim();
-  if(!to){showToast('Please enter at least one recipient','error');return;}
-  if(!subject){showToast('Please enter a subject','error');return;}
-
-  const btn=document.getElementById('sendEmailBtn');
-  btn.disabled=true;
-  btn.innerHTML='<span class="spinner sm"></span> Generating PDF & Sending…';
-
-  let pdfBase64=null;
-  try{ pdfBase64=await generatePDFBase64(currentInvoice); }catch(err){ console.error('PDF gen failed:',err); showToast('Failed to generate PDF attachment','warn'); }
-
-  // Build email HTML inline — no Apps Script needed
-  const inv=currentInvoice;
-  const addr=parseAddress(inv.clientAddress);
-  const addrParts=[addr.line1,addr.line2,addr.city,addr.postcode,addr.country].filter(Boolean).join(', ');
-  const contactLine=addr.contact?`<br>Contact: ${esc(addr.contact)}`:'';
-  const lineRowsHtml=(inv.lineItems||[]).map(l=>`<tr>
-    <td style="padding:10px 12px;border-bottom:1px solid #f1f5f9;color:#334155;text-align:center">${l.qty}</td>
-    <td style="padding:10px 12px;border-bottom:1px solid #f1f5f9;color:#334155">${esc(l.description||'')}</td>
-    <td style="padding:10px 12px;border-bottom:1px solid #f1f5f9;color:#334155;text-align:right">£${Number(l.preVat||0).toFixed(2)}</td>
-    <td style="padding:10px 12px;border-bottom:1px solid #f1f5f9;color:#334155;text-align:right">${l.vatRate}%</td>
-    <td style="padding:10px 12px;border-bottom:1px solid #f1f5f9;color:#334155;text-align:right">£${Number(l.vat||0).toFixed(2)}</td>
-    <td style="padding:10px 12px;border-bottom:1px solid #f1f5f9;font-weight:700;color:#0f172a;text-align:right">£${Number(l.lineTotal||0).toFixed(2)}</td>
-  </tr>`).join('');
-
-  // Sent through the invoice-email server function, which holds the Apps Script
-  // address and its shared secret, and only allows users with Invoices access.
-try{
-  const { data: { session } } = await sb.auth.getSession();
-  const res=await fetch('https://mbmgcqknbajwndiveewf.supabase.co/functions/v1/invoice-email',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session?.access_token}`},body:JSON.stringify({
-    to,cc,subject,body,
-    pdfBase64,
-    pdfFilename:(inv.invoiceNumber||'invoice')+'.pdf',
-    invoiceData:{
-      invoiceNumber:inv.invoiceNumber,
-      date:formatDateForDisplay(inv.date),
-      clientName:inv.clientName,
-      clientAddress:inv.clientAddress,
-      orderNotes:inv.orderNotes,
-      lineItems:inv.lineItems,
-      subtotal:inv.subtotal,
-      totalVat:inv.totalVat,
-      grandTotal:inv.grandTotal
-    }
-  })});
-  const result=await res.json();
-  btn.disabled=false;
-  btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Send Invoice';
-  if(result&&result.success){closeEmailModal();showToast('Invoice emailed successfully ✓','success');}
-  else{showToast('Failed to send: '+(result?.message||'unknown error'),'error');}
-}catch(e){
-  btn.disabled=false;
-  btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Send Invoice';
-  showToast('Failed to send email','error');
-}
-}
-
 /* ── CONFIRM ── */
 function showConfirm(title,msg){
   return new Promise(resolve=>{
@@ -954,19 +822,16 @@ function showToast(msg,type){
 }
 
 /* ── OUTSIDE CLICKS ── */
-document.getElementById('emailModal').addEventListener('click',e=>{if(e.target===document.getElementById('emailModal'))closeEmailModal();});
 document.getElementById('confirmOverlay').addEventListener('click',e=>{if(e.target===document.getElementById('confirmOverlay'))closeConfirm();});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
     if(document.getElementById('confirmOverlay').classList.contains('visible')){closeConfirm();return;}
-    if(document.getElementById('emailModal').classList.contains('visible')){closeEmailModal();return;}
   }
 });
 
 /* ── GLOBALS ── */
 window.filterInvoices=filterInvoices;window.newInvoice=newInvoice;window.selectInvoice=selectInvoice;
 window.saveInvoice=saveInvoice;window.deleteInvoice=deleteInvoice;window.downloadPDF=downloadPDF;
-window.openEmailModal=openEmailModal;window.closeEmailModal=closeEmailModal;window.sendEmail=sendEmail;
 window.addLine=addLine;window.removeLine=removeLine;window.updateLine=updateLine;
 window.updateLineFromTotal=updateLineFromTotal;window.updateField=updateField;
 window.updateAddress=updateAddress;window.updateDateFromPicker=updateDateFromPicker;
