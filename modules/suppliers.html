@@ -2977,8 +2977,8 @@ function handleFileSelect(file){
   const ext=file.name.split('.').pop().toLowerCase();
   if(ext==='csv'){
     const reader=new FileReader();
-    reader.onload=e=>parseCSV(e.target.result);
-    reader.readAsText(file,'latin1');
+    reader.onload=e=>parseCSV(scDecodeCsv(e.target.result));
+    reader.readAsArrayBuffer(file);
   }else if(ext==='xlsx'||ext==='xls'){
     if(!window.XLSX){showImportError('XLSX library not loaded');return;}
     const reader=new FileReader();
@@ -2989,6 +2989,28 @@ function handleFileSelect(file){
     };
     reader.readAsArrayBuffer(file);
   }else{showImportError('Unsupported file type. Use CSV or XLSX.');}
+}
+
+/* CSV text: UTF-8 (Google Sheets, Mac, "CSV UTF-8") when valid, otherwise Windows-1252 (older Excel/Windows CSVs) */
+function scDecodeCsv(buf){
+  let t;
+  try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf);}
+  catch(_){try{t=new TextDecoder('windows-1252').decode(buf);}catch(__){t=new TextDecoder('latin1').decode(buf);}}
+  return t.replace(/^\uFEFF/,'');
+}
+/* Price text -> number. Accepts £1.99, £ 1,234.50, GBP 2.50, 1.99 GBP, 99p, 1,99. Returns null if no number can be read. */
+function scParseMoney(raw){
+  let t=String(raw==null?'':raw).trim();
+  if(!t)return null;
+  const pence=/^\d+(\.\d+)?\s*p$/i.test(t);                 // "99p" -> £0.99
+  t=t.replace(/[^0-9.,\-]/g,'');
+  if(!/\d/.test(t))return null;
+  if(t.includes('.')&&t.includes(','))t=t.replace(/,/g,'');       // 1,234.50
+  else if(/^-?\d+,\d{1,2}$/.test(t))t=t.replace(',','.');        // 1,99 (decimal comma)
+  else t=t.replace(/,/g,'');                                       // 1,234
+  const n=parseFloat(t);
+  if(isNaN(n))return null;
+  return pence?Math.round(n)/100:n;
 }
 
 function parseCSV(text){
@@ -3232,13 +3254,14 @@ const tid=toast('Analysing '+importRows.length+' rows…','loading',0);
     },0);
 
     const validRows=[];
-    let skippedIncomplete=0;
+    let skippedIncomplete=0,badPrice=0;
  importRows.forEach(row=>{
   const eanRaw=String(getVal(row,'ean')||'').replace(/\.0+$/,'').trim().replace(/[\s\-]/g,'');
   const ean=/^\d{6,14}$/.test(eanRaw)?eanRaw:null;
   const product_name=getVal(row,'product_name')||null;
-  const costRaw=getVal(row,'cost').replace(/[£$,\s]/g,'').trim();
-  const cost=costRaw!==''?parseFloat(costRaw):null;
+  const costTxt=getVal(row,'cost');
+  const cost=scParseMoney(costTxt);
+  if(cost==null&&String(costTxt).trim()!=='')badPrice++;
   if(!ean||!product_name){skippedIncomplete++;return;}
       validRows.push({
         ean,product_name,cost,
@@ -3265,7 +3288,7 @@ validRows.forEach((row,i)=>{if(seenEans.get(normEan(row.ean))===i)deduped.push(r
 const toInsertNew=[];
 const toUpdate=[];
 let skipped=0;
-let idCounter=maxNum;
+let idCounter=maxNum,keptCost=0;
 
 deduped.forEach(row=>{
       const eanKey=normEan(row.ean);
@@ -3274,8 +3297,9 @@ deduped.forEach(row=>{
         row.id='CAT-'+String(++idCounter).padStart(4,'0');
         toInsertNew.push(row);return;
       }
+      if(row.cost==null||isNaN(row.cost)){keptCost++;skipped++;return;}   // no readable price in the file: keep the current cost
       const oldCost=parseFloat(match.cost)||0;
-      const newCost=parseFloat(row.cost)||0;
+      const newCost=row.cost;
       if(Math.abs(oldCost-newCost)<0.005){skipped++;return;}
       toUpdate.push({id:match.id,oldCost,newCost,row});
     });
@@ -3357,6 +3381,7 @@ toUpdate.forEach(u=>{
     };
 
 // Always show summary first
+_scImpPriceNote={bad:badPrice,kept:keptCost};
 showImportConfirm(toInsertNew.length,toUpdate,skipped,skippedIncomplete,doThImport,()=>{btn.disabled=false;},toDelete);
 
   }catch(e){
@@ -3366,6 +3391,7 @@ showImportConfirm(toInsertNew.length,toUpdate,skipped,skippedIncomplete,doThImpo
 }
 
 
+let _scImpPriceNote={bad:0,kept:0};
 function showImportConfirm(newCount,updates,skipped,incomplete,onConfirm,onCancel,toDelete=[]){
   const body=document.getElementById('scImportDrawerBody');
   const foot=document.getElementById('scImportDrawerFoot');
@@ -3388,6 +3414,7 @@ function showImportConfirm(newCount,updates,skipped,incomplete,onConfirm,onCance
   body.innerHTML=`
     <div style="margin-bottom:16px">
       <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:12px">Import Summary</div>
+      ${_scImpPriceNote.bad?`<div style="display:flex;gap:8px;align-items:flex-start;background:var(--amber-bg);border:1px solid var(--amber-bd);border-radius:var(--r);padding:9px 12px;margin-bottom:12px;font-size:12px;color:var(--amber);font-weight:600;line-height:1.45"><span>⚠</span><span>${_scImpPriceNote.bad.toLocaleString()} price${_scImpPriceNote.bad!==1?'s':''} in the file couldn't be read.${_scImpPriceNote.kept?` Existing lines keep their current cost.`:''} New lines are added without a cost.</span></div>`:''}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;margin-bottom:16px">
         <div style="background:var(--green-bg);border:1px solid var(--green-bd);border-radius:var(--r);padding:10px 12px;text-align:center">
           <div style="font-size:20px;font-weight:800;color:var(--green)">${newCount}</div>
