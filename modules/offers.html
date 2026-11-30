@@ -2195,14 +2195,36 @@ function handleImportOffersDrop(e) {
 }
 window.handleImportOffersDrop = handleImportOffersDrop;
 
+/* CSV text: UTF-8 (Google Sheets, Mac, "CSV UTF-8") when valid, otherwise Windows-1252 (older Excel/Windows CSVs) */
+function scDecodeCsv(buf){
+  let t;
+  try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf);}
+  catch(_){try{t=new TextDecoder('windows-1252').decode(buf);}catch(__){t=new TextDecoder('latin1').decode(buf);}}
+  return t.replace(/^\uFEFF/,'');
+}
+/* Price text -> number. Accepts £1.99, £ 1,234.50, GBP 2.50, 1.99 GBP, 99p, 1,99. Returns null if no number can be read. */
+function scParseMoney(raw){
+  let t=String(raw==null?'':raw).trim();
+  if(!t)return null;
+  const pence=/^\d+(\.\d+)?\s*p$/i.test(t);                 // "99p" -> £0.99
+  t=t.replace(/[^0-9.,\-]/g,'');
+  if(!/\d/.test(t))return null;
+  if(t.includes('.')&&t.includes(','))t=t.replace(/,/g,'');       // 1,234.50
+  else if(/^-?\d+,\d{1,2}$/.test(t))t=t.replace(',','.');        // 1,99 (decimal comma)
+  else t=t.replace(/,/g,'');                                       // 1,234
+  const n=parseFloat(t);
+  if(isNaN(n))return null;
+  return pence?Math.round(n)/100:n;
+}
+
 function handleImportOffersFile(file) {
   if (!file) return;
   const ext = file.name.split('.').pop().toLowerCase();
   if (ext === 'csv') {
     _importOffersMode = 'csv';
     const reader = new FileReader();
-    reader.onload = e => parseImportOffersCSV(e.target.result);
-    reader.readAsText(file, 'latin1');
+    reader.onload = e => parseImportOffersCSV(scDecodeCsv(e.target.result));
+    reader.readAsArrayBuffer(file);
   } else if (ext === 'xlsx' || ext === 'xls') {
     _importOffersMode = 'csv';
     if (!window.XLSX) {
@@ -2563,8 +2585,8 @@ async function doImportOffers() {
   _importOffersRows.forEach(row => {
    const productName = getVal(row, 'product_name');
     const eanCheck = getVal(row, 'ean').trim();
-    const costCheck = getVal(row, 'cost_of_unit').replace(/[£$,\s]/g,'');
-    if (!productName || !eanCheck || costCheck === '' || isNaN(parseFloat(costCheck))) { skipped++; return; }
+    const cost = scParseMoney(getVal(row, 'cost_of_unit'));
+    if (!productName || !eanCheck || cost == null) { skipped++; return; }
     let eanRaw = getVal(row, 'ean').trim();
     // Handle scientific notation (e.g. 5.01234e+12) and float suffix (e.g. 12345678.0)
     if (eanRaw) {
@@ -2576,14 +2598,10 @@ async function doImportOffers() {
       }
     }
     const ean = eanRaw || null;
-    const costRaw =
-    getVal(row, 'cost_of_unit').replace(/[£$,\s]/g,'');
-    
-    const cost = costRaw !== '' ? parseFloat(costRaw) : null;
     const rowData = {
       product_name: productName,
       ean,
-      cost_of_unit: (!isNaN(cost) && cost !== null) ? cost : null,
+      cost_of_unit: cost,
       supplier_name: supplierName,
       date: today,
     };
