@@ -730,16 +730,13 @@
     const out = rows.slice(1).map(r => { const o = {}; headers.forEach((h, i) => o[h] = (r[i] == null ? '' : String(r[i]).trim())); return o; });
     return { headers, rows: out };
   }
+  // Only used to sort several files dropped at once. POs and Clearance have their own columns;
+  // Purchases and Orders share the same columns, so they can't be told apart ('stock').
   function detectKind(p){
     const h = new Set(p.headers);
     if (h.has('product_order_qty') || h.has('product_sku')) return 'po';
     if (h.has('sku_code')) return 'clr';
-    if (h.has('stock_level') && h.has('sku')) {
-      const inc = p.rows.slice(0, 200).map(r => String(r.increased || '').toLowerCase());
-      const t = inc.filter(v => v === 't' || v === 'true').length, f = inc.filter(v => v === 'f' || v === 'false').length;
-      if (t > f) return 'pur';
-      if (f > t) return 'ord';
-    }
+    if (h.has('stock_level') && h.has('sku')) return 'stock';
     return null;
   }
 
@@ -768,24 +765,30 @@
   function readFile(file){ return new Promise((res, rej) => { const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = rej; r.readAsText(file); }); }
   async function takeFiles(files, slotKey){
     const list = [...files];
+    let slotUsed = false;
     for (const file of list) {
       let p;
       try { p = parseCSV(await readFile(file)); } catch(e) { toast('Could not read ' + file.name, 'err'); continue; }
-      const kind = detectKind(p);
-      let key = slotKey;
-      if (list.length > 1 || (kind && kind !== slotKey)) key = kind || slotKey;
-      if (!key) { toast(file.name + ": couldn't tell which report this is", 'err'); continue; }
+      // One file dropped on a box: it stays in that box, whatever it looks like.
+      // Several files at once: POs and Clearance are sorted by their columns; a Purchases/Orders-type file
+      // goes into the box it was dropped on (once) — otherwise it has to be dropped into its own box.
+      let key;
+      if (slotKey && list.length === 1) key = slotKey;
+      else {
+        const kind = detectKind(p);
+        if (kind === 'po' || kind === 'clr') key = kind;
+        else if (slotKey && !slotUsed && (slotKey === 'pur' || slotKey === 'ord')) { key = slotKey; slotUsed = true; }
+        else { toast(`${file.name}: drop it into the Purchases or Orders box it belongs to`, 'err'); continue; }
+      }
       const slot = SLOTS.find(s => s.key === key);
       const missing = slot.need.filter(c => !p.headers.includes(c));
       const entry = { name: file.name, rows: p.rows, headers: p.headers };
       if (missing.length) entry.err = 'Missing column' + (missing.length > 1 ? 's' : '') + ': ' + missing.join(', ');
       else if (!p.rows.length) entry.err = 'The file has no rows';
-      else if ((key === 'pur' || key === 'ord') && kind && kind !== key) entry.err = `This looks like the ${kind === 'pur' ? 'purchases' : 'orders'} report`;
       if (!entry.err) {
         const col = key === 'clr' ? 'sku_code' : key === 'po' ? 'product_sku' : 'sku';
         entry.skus = new Set(p.rows.map(r => normEan(r[col])).filter(Boolean)).size;
       }
-      if (slotKey && key !== slotKey && list.length === 1) toast(`${file.name} looks like the ${slot.title} report — placed it there`, '');
       S.files[key] = entry;
     }
     renderSlots();
