@@ -337,6 +337,20 @@
       background: #334155;
     }
     .drawer-emp-name { font-size: 17px; font-weight: 700; color: #fff; }
+    .drawer-emp-email { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: rgba(255,255,255,.55); margin-top: 3px; min-width: 0; }
+    .drawer-emp-email svg { flex-shrink: 0; opacity: .8; }
+    .drawer-emp-email span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dh-stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.08); position: relative; z-index: 1; }
+    .dh-kpi { padding: 0 14px; min-width: 0; }
+    .dh-kpi:first-child { padding-left: 0; }
+    .dh-kpi + .dh-kpi { border-left: 1px solid rgba(255,255,255,.08); }
+    .dh-lbl { font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: rgba(255,255,255,.45); margin-bottom: 4px; }
+    .dh-val { font-size: 19px; font-weight: 700; color: #fff; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dh-val.green { color: #4ade80; } .dh-val.yellow { color: #fbbf24; }
+    .dh-sub { font-size: 11px; color: rgba(255,255,255,.5); margin-top: 4px; }
+    .dh-sub b { color: #fff; font-weight: 600; }
+    .dh-mix { margin-top: 12px; position: relative; z-index: 1; }
+    .dh-mix .pay-mix-bar { max-width: none; margin: 0 0 9px; }
     .drawer-emp-id   { font-size: 12px; color: rgba(255,255,255,.4); margin-top: 2px; }
 
     /* ── DRAWER KPI ROW ── */
@@ -459,10 +473,9 @@
 
     /* ── Paid weeks: folded to one quiet line; one open at a time ── */
     .paid-ind { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: #15803d; white-space: nowrap; }
-    .fold-btn { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; padding: 4px 2px 4px 8px; font: inherit; font-size: 12.5px; font-weight: 600; color: #2563eb; cursor: pointer; }
-    .fold-btn svg { transition: transform .18s; }
-    .fold-btn .fb-hide, .paid-fold.open .fold-btn .fb-show { display: none; }
-    .paid-fold.open .fold-btn .fb-hide { display: inline; }
+    .fold-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; background: none; border: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: #2563eb; cursor: pointer; }
+    .fold-btn svg { transition: transform .18s; width: 15px; height: 15px; }
+    .fold-btn:hover { background: #eff6ff; }
     .paid-fold.open .fold-btn svg { transform: rotate(180deg); }
     .fold-amt { font-size: 13px; font-weight: 500; color: #94a3b8; white-space: nowrap; }
     .paid-fold.open .fold-amt, .fold-open-only { display: none; }
@@ -816,6 +829,7 @@ let allData         = [];
   let uniqueEmployees = [];
   let filteredEmps    = [];
   let drawerEmpId     = null;
+  let userEmailMap    = {};
   let drawerFilter    = 'all';
   let allHolidayHoursMap = {};
   let activeDateRange    = 'all';
@@ -875,7 +889,7 @@ const [shiftsRes, usersRes, closuresRes, tasksRes] = await Promise.all([
           .select('id, employee_id, date, start_time, end_time, type, paid, hourly_rate, bonus, bonus_note, task_id, notes')
           .order('date', { ascending: true }),
         sb.from('users')
-          .select('user_id, first_name, last_name, role, holiday_hours, hourly_rate'),
+          .select('user_id, first_name, last_name, email, role, holiday_hours, hourly_rate'),
         sb.from('rota_closures').select('*'),
         sb.from('rota_tasks').select('id, name')
       ]);
@@ -901,7 +915,9 @@ const [shiftsRes, usersRes, closuresRes, tasksRes] = await Promise.all([
 
            // Build user lookup map
      const userMap = {};
+      userEmailMap = {};
       (usersRes.data || []).forEach(u => {
+      userEmailMap[String(u.user_id)] = (u.email || '').trim();
       userMap[String(u.user_id)] = {
           name: ((u.first_name || '') + ' ' + (u.last_name || '')).trim(),
           role: u.role || '',
@@ -1273,7 +1289,7 @@ function employeeWeekRow(week) {
     const holHours = getHolidayHoursForWeek(week.weekKey);
     const rowKey = escAttr('my_' + week.weekKey);
     const badge = isPaid
-      ? `<span class="paid-ind"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 15.5 9.5"/></svg>Paid</span><button type="button" class="fold-btn" onclick="event.stopPropagation();togglePaidFold(this)"><span class="fb-show">Show</span><span class="fb-hide">Hide</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`
+      ? `<span class="paid-ind"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 15.5 9.5"/></svg>Paid</span><button type="button" class="fold-btn" aria-label="Show or hide details" onclick="event.stopPropagation();togglePaidFold(this)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`
       : `<span style="font-size:11px;font-weight:600;color:#f59e0b;background:#fef3c7;padding:3px 9px;border-radius:6px;border:1px solid #fde68a;">Unpaid</span>`;
     const bonusLine = hasBonus
       ? `<div style="font-size:11px;color:#7c3aed;font-weight:600;margin-top:2px;">+£${fmt(week.bonus)} bonus${week.bonusNote ? ' · <span style="font-weight:400;font-style:italic;color:#94a3b8;">' + escHtml(week.bonusNote) + '</span>' : ''}</div>`
@@ -2088,7 +2104,7 @@ function empRow(emp) {
     return '<div class="emp-row" onclick="openDrawer(\'' + escAttr(emp.id) + '\')">' +
       '<div class="emp-avatar">' + initials + '</div>' +
       '<div class="emp-info"><div class="emp-name">' + escHtml(emp.name) + '</div>' +
-      '<div class="emp-meta">' + (function(){ const w = recs.filter(r=>!r.isHoliday).length, h = recs.length - w; return w + ' shift' + (w !== 1 ? 's' : '') + (h ? ' · ' + h + ' holiday' + (h !== 1 ? 's' : '') : ''); })() + ' · ' + escHtml(emp.id) + '</div></div>' +
+      '<div class="emp-meta">' + (function(){ const w = recs.filter(r=>!r.isHoliday).length, h = recs.length - w; return w + ' shift' + (w !== 1 ? 's' : '') + (h ? ' · ' + h + ' holiday' + (h !== 1 ? 's' : '') : ''); })() + (userEmailMap[String(emp.id)] ? ' · ' + escHtml(userEmailMap[String(emp.id)]) : '') + '</div></div>' +
       '<div class="emp-right"><div class="emp-amount">£' + fmt(totalPay) + '</div>' + statusTag + '</div>' +
       '<svg class="emp-row-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
     '</div>';
@@ -2127,15 +2143,38 @@ function empRow(emp) {
     const pendCount = empWeeks.filter(w => w.paid !== 'Yes').length;
     const paidCount = empWeeks.filter(w => w.paid === 'Yes').length;
 
+    const kpiWeeks = drawerFilter === 'pending' ? empWeeksForKpi.filter(w => w.paid !== 'Yes')
+                   : drawerFilter === 'paid'    ? empWeeksForKpi.filter(w => w.paid === 'Yes')
+                   : empWeeksForKpi;
+    const kSum  = k => kpiWeeks.reduce((s,w) => s + (w[k] || 0), 0);
+    const kTot  = kSum('totalPay');
+    const kPaid = kpiWeeks.filter(w => w.paid === 'Yes').reduce((s,w) => s + w.totalPay, 0);
+    const kDue  = kpiWeeks.filter(w => w.paid !== 'Yes').reduce((s,w) => s + w.totalPay, 0);
+    const kBonWeeks = kpiWeeks.filter(w => w.bonus > 0).length;
+    const mixParts = [
+      { cls:'w', color:'#60a5fa', label:'Worked',    amt:kSum('workedPay'),  sub: kSum('workedHours') ? fmtHM(kSum('workedHours')) : '' },
+      { cls:'h', color:'#fdba74', label:'🌴 Holiday', amt:kSum('holidayPay'), sub: kSum('holidayHours') ? fmtHM(kSum('holidayHours')) : '' },
+      { cls:'b', color:'#c4b5fd', label:'🎁 Bonus',   amt:kSum('bonus'),      sub: kBonWeeks ? kBonWeeks + ' wk' + (kBonWeeks !== 1 ? 's' : '') : '' },
+    ].filter(p => p.amt > 0);
+    const empRate = emp.records.length ? (emp.records[emp.records.length - 1].hourlyRate || 0) : 0;
+    const email = userEmailMap[String(emp.id)] || '';
+    const mixHTML = kTot > 0 && mixParts.length
+      ? '<div class="dh-mix"><div class="pay-mix-bar">' + mixParts.map(p => '<span style="flex:' + p.amt + ';background:' + p.color + '"></span>').join('') + '</div>' +
+        '<div class="pay-mix-pills">' + mixParts.map(p => '<span class="pay-mix-pill ' + p.cls + '"><i></i>' + p.label + ' £' + fmt(p.amt) + (p.sub ? ' <small>· ' + p.sub + '</small>' : '') + '</span>').join('') + '</div></div>'
+      : '';
+
     document.getElementById('drawerHero').innerHTML =
       '<div class="drawer-hero">' +
         '<button class="drawer-close-btn" onclick="closeDrawer()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
-        '<div class="drawer-hero-top"><div class="drawer-avatar">' + initials + '</div><div><div class="drawer-emp-name">' + escHtml(emp.name) + '</div><div class="drawer-emp-id">' + escHtml(emp.id) + '</div></div></div>' +
-        '<div class="drawer-kpi-row">' +
-          kpiCard('total','rgba(99,102,241,.22)','#818cf8','M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6','Total Pay','£'+fmt(totalPay),'') +
-          kpiCard('paid','rgba(34,197,94,.2)','#4ade80','M22 11.08V12a10 10 0 1 1-5.93-9.14 M22 4L12 14.01l-3-3','Paid','£'+fmt(totalPaid),'green') +
-          kpiCard('due','rgba(245,158,11,.2)','#fbbf24','M12 1v22 M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6','Balance Due','£'+fmt(totalPend), totalPend > 0 ? 'yellow' : 'green') +
-        '</div>' +
+        '<div class="drawer-hero-top"><div class="drawer-avatar">' + initials + '</div><div style="min-width:0"><div class="drawer-emp-name">' + escHtml(emp.name) + '</div>' +
+          (email ? '<div class="drawer-emp-email" title="' + escAttr(email) + '"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg><span>' + escHtml(email) + '</span></div>' : '') +
+        '</div></div>' +
+        '<div class="dh-stats">' +
+          '<div class="dh-kpi"><div class="dh-lbl">Total Pay</div><div class="dh-val">£' + fmt(kTot) + '</div></div>' +
+          '<div class="dh-kpi"><div class="dh-lbl">Paid</div><div class="dh-val green">£' + fmt(kPaid) + '</div></div>' +
+          '<div class="dh-kpi"><div class="dh-lbl">Balance Due</div><div class="dh-val ' + (kDue > 0 ? 'yellow' : 'green') + '">£' + fmt(kDue) + '</div>' +
+            (empRate ? '<div class="dh-sub">Rate <b>£' + fmt(empRate) + '</b>/hr</div>' : '') + '</div>' +
+        '</div>' + mixHTML +
       '</div>';
 
 document.getElementById('drawerFilterBar').innerHTML =
@@ -2155,14 +2194,14 @@ document.getElementById('drawerFilterBar').innerHTML =
       if (pendWeeks.length) html += '<div class="section-header"><span class="section-title">Pending</span><span class="section-count pending">'+pendWeeks.length+'</span><span class="section-line"></span><span style="font-size:11px;font-weight:700;color:#b45309">£'+fmt(pendWeeks.reduce((s,w)=>s+w.totalPay,0))+'</span></div><div class="payment-rows">'+pendWeeks.map(w=>paymentRow(w,emp.id)).join('')+'</div>';
       if (paidWeeks.length) html += '<div class="section-header" style="margin-top:'+(pendWeeks.length?'8px':'0')+'"><span class="section-title">Paid</span><span class="section-count paid">'+paidWeeks.length+'</span><span class="section-line"></span><span style="font-size:11px;font-weight:700;color:#15803d">£'+fmt(paidWeeks.reduce((s,w)=>s+w.totalPay,0))+'</span></div><div class="payment-rows">'+paidWeeks.map(w=>paymentRow(w,emp.id)).join('')+'</div>';
       if (!html) html = '<p style="font-size:13px;color:#94a3b8;text-align:center;padding:30px 0">No records</p>';
-      document.getElementById('drawerBody').innerHTML = paySummaryHTML(allWeeks) + html;
+      document.getElementById('drawerBody').innerHTML = html;
     } else {
       const label = drawerFilter==='pending'?'Pending':'Paid';
       const cls   = drawerFilter==='pending'?'pending':'paid';
       const tot   = weeks.reduce((s,w)=>s+w.totalPay,0);
       let html = '<div class="section-header"><span class="section-title">'+label+'</span><span class="section-count '+cls+'">'+weeks.length+'</span><span class="section-line"></span><span style="font-size:11px;font-weight:700;color:'+(drawerFilter==='pending'?'#b45309':'#15803d')+'">£'+fmt(tot)+'</span></div>';
       html += weeks.length ? '<div class="payment-rows">'+weeks.map(w=>paymentRow(w,emp.id)).join('')+'</div>' : '<p style="font-size:13px;color:#94a3b8;text-align:center;padding:30px 0">No '+label.toLowerCase()+' weeks</p>';
-      document.getElementById('drawerBody').innerHTML = paySummaryHTML(weeks) + html;
+      document.getElementById('drawerBody').innerHTML = html;
     }
   }
 
@@ -2234,7 +2273,7 @@ function paymentRow(week, empId) {
       <div class="payment-info">
         ${weekBreakdownHTML(week, isPaid) + (holHoursAdmin > 0 ? `<div style="font-size:11px;color:#94a3b8;font-weight:600;margin-top:6px;">🌴 ${fmtHM(holHoursAdmin)} holiday this week (before holiday pay started — not paid)</div>` : '')}
       </div>
-      <div class="payment-actions">${bonusBtn}${isPaid ? '<span class="fold-open-only">' + actionBtn + '</span>' + `<span class="paid-ind"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 15.5 9.5"/></svg>Paid</span><button type="button" class="fold-btn" onclick="event.stopPropagation();togglePaidFold(this)"><span class="fb-show">Show</span><span class="fb-hide">Hide</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>` : actionBtn}</div>
+      <div class="payment-actions">${bonusBtn}${isPaid ? '<span class="fold-open-only">' + actionBtn + '</span>' + `<span class="paid-ind"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 15.5 9.5"/></svg>Paid</span><button type="button" class="fold-btn" aria-label="Show or hide details" onclick="event.stopPropagation();togglePaidFold(this)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>` : actionBtn}</div>
     </div>
     ${weekNotesHTML(week, rowKey)}
     </div>`;
