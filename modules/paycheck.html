@@ -455,6 +455,7 @@
     .payment-row.stacked .pay-bd { max-width: none; row-gap: 4px; }
     .payment-row.stacked .pay-bd > span { font-size: 12.5px; }
     .payment-row.stacked .pay-bd .bd-tot { font-size: 14px; padding-top: 6px; margin-top: 3px; }
+    .payment-row.stacked .pay-bd .bd-tot.bd-only { border-top: none; padding-top: 0; margin-top: 0; }
 
     /* ── PAY BREAKDOWN (worked subtotal · holiday · bonus · total) ── */
     .pay-bd { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 12px; row-gap: 2px; align-items: baseline; max-width: 340px; }
@@ -1212,6 +1213,7 @@ content.innerHTML = `
 /* Week breakdown: worked subtotal → holiday → bonus → total (only when there's holiday or a bonus) */
 function hasBreakdown(week) { return week.holidayHours > 0 || week.bonus > 0; }
 function weekBreakdownHTML(week, isPaid) {
+  if (!hasBreakdown(week)) return `<div class="pay-bd"><span class="bd-lbl bd-tot bd-only">Total<small>${fmtHM(week.totalHours)} × £${fmt(week.hourlyRate)}</small></span><span class="bd-amt bd-tot bd-only ${isPaid?'paid':'pending'}">£${fmt(week.totalPay)}</span></div>`;
   const rows = [];
   if (week.workedHours > 0 || !week.holidayHours)
     rows.push(`<span class="bd-lbl">Worked<small>${fmtHM(week.workedHours)} × £${fmt(week.hourlyRate)}</small></span><span class="bd-amt">£${fmt(week.workedPay)}</span>`);
@@ -1250,15 +1252,13 @@ function employeeWeekRow(week) {
       ? `<div style="font-size:11px;color:#94a3b8;font-weight:600;margin-top:2px;">🌴 ${fmtHM(holHours)} holiday this week (before holiday pay started — not paid)</div>`
       : '';
         return `<div class="payment-row-wrap">
-    <div class="payment-row ${isPaid?'paid-row':'pending-row'}${hasBreakdown(week)?' stacked':''}">
+    <div class="payment-row ${isPaid?'paid-row':'pending-row'} stacked">
       <div class="payment-date-col">
         <div class="payment-date-box" style="min-width:70px;"><div style="font-size:11px;font-weight:700;color:#0f172a;line-height:1.3;">${escHtml(week.weekLabel)}</div></div>
         ${weekNotesToggleHTML(week, rowKey)}
       </div>
       <div class="payment-info">
-        ${hasBreakdown(week) ? weekBreakdownHTML(week, isPaid) : `
-        <div class="payment-hours-row"><span class="payment-hours">${fmtHM(week.totalHours)}</span><span class="payment-rate">@ £${fmt(week.hourlyRate)}/hr</span></div>
-        <div class="payment-amount ${isPaid?'paid':'pending'}">£${fmt(week.totalPay)}</div>`}
+        ${weekBreakdownHTML(week, isPaid)}
         ${holLine}
       </div>
       <div class="payment-actions">${badge}</div>
@@ -2193,16 +2193,14 @@ function paymentRow(week, empId) {
       ? `<button class="mark-paid-btn" style="background:#f5f3ff;color:#7c3aed;border:1.5px solid #ddd6fe;" onclick="event.stopPropagation();openBonusModal('${escAttr(empId)}','${escAttr(week.weekKey)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="11" height="11"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>${hasBonus ? 'Bonus' : 'Bonus'}</button>`
       : '';
          return `<div class="payment-row-wrap">
-    <div class="payment-row ${isPaid?'paid-row':'pending-row'}${hasBreakdown(week)?' stacked':''}" id="row_${rowKey}">
+    <div class="payment-row ${isPaid?'paid-row':'pending-row'} stacked" id="row_${rowKey}">
       <div class="row-saving" id="saving_${rowKey}"><div class="spinner"></div></div>
       <div class="payment-date-col">
         <div class="payment-date-box" style="min-width:70px;"><div style="font-size:11px;font-weight:700;color:#0f172a;line-height:1.3;">${escHtml(week.weekLabel)}</div></div>
         ${weekNotesToggleHTML(week, rowKey)}
       </div>
       <div class="payment-info">
-        ${hasBreakdown(week) ? weekBreakdownHTML(week, isPaid) + (holHoursAdmin > 0 ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:3px;">🌴 ${fmtHM(holHoursAdmin)} earlier holiday (before holiday pay started — not paid)</div>` : '') : `
-        <div class="payment-hours-row"><span class="payment-hours">${fmtHM(week.totalHours)}</span><span class="payment-rate">@ £${fmt(week.hourlyRate)}/hr</span>${holTag}</div>
-        <div class="payment-amount ${isPaid?'paid':'pending'}">£${fmt(week.totalPay)}</div>`}
+        ${weekBreakdownHTML(week, isPaid) + (holHoursAdmin > 0 ? `<div style="font-size:11px;color:#94a3b8;font-weight:600;margin-top:6px;">🌴 ${fmtHM(holHoursAdmin)} holiday this week (before holiday pay started — not paid)</div>` : '')}
       </div>
       <div class="payment-actions">${bonusBtn}${actionBtn}</div>
     </div>
