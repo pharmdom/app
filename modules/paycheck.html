@@ -601,18 +601,22 @@
 .emp-tab-active .emp-tab-badge { background: rgba(255,255,255,.25); }
 
 
-/* ── SUMMARY BANNER: employee view with holiday + bonus (+ rate) ── */
-    .summary-banner.emp-extra { grid-template-columns: repeat(5, minmax(0,1fr)); }
-    .summary-banner.emp-extra.has-rate { grid-template-columns: repeat(6, minmax(0,1fr)); }
-    .summary-kpi-value.amber  { color: #fbbf24; }
-    .summary-kpi-value.hol    { color: #fdba74; }
-    .summary-kpi-value.bon    { color: #c4b5fd; }
-    .summary-kpi-sub { font-size: 10.5px; color: rgba(255,255,255,.4); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    @media (max-width: 900px) {
-      .summary-banner.emp-extra, .summary-banner.emp-extra.has-rate { grid-template-columns: repeat(3, minmax(0,1fr)); row-gap: 10px; }
-    }
+/* ── SUMMARY BANNER (employee view): total with breakdown bar + pills ── */
+    .summary-banner.emp-a { grid-template-columns: minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr); }
+    .pay-mix-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; margin: 10px 0 9px; max-width: 360px; }
+    .pay-mix-bar span { display: block; height: 100%; }
+    .pay-mix-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pay-mix-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+    .pay-mix-pill i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    .pay-mix-pill small { font-size: 11px; font-weight: 500; opacity: .75; }
+    .pay-mix-pill.w { background: rgba(96,165,250,.15);  color: #93c5fd; } .pay-mix-pill.w i { background: #60a5fa; }
+    .pay-mix-pill.h { background: rgba(253,186,116,.15); color: #fdba74; } .pay-mix-pill.h i { background: #fdba74; }
+    .pay-mix-pill.b { background: rgba(196,181,253,.15); color: #c4b5fd; } .pay-mix-pill.b i { background: #c4b5fd; }
+    .summary-kpi-sub { font-size: 11.5px; color: rgba(255,255,255,.5); margin-top: 4px; }
+    .summary-kpi-sub b { color: #fff; font-weight: 600; }
     @media (max-width: 600px) {
-      .summary-banner.emp-extra, .summary-banner.emp-extra.has-rate { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .summary-banner.emp-a { grid-template-columns: 1fr; }
+      .pay-mix-bar { max-width: none; }
     }
 
 /* ── SUMMARY BANNER: 4-col with rate pill ── */
@@ -983,47 +987,41 @@ function showEmployeeUI() {
     fetchMyHourlyRate();
   }
 
-  /* Holiday pay + bonus shown in the summary banner (employee view), before "Your Rate" */
+  /* Employee view: breakdown bar + pills (Worked / Holiday / Bonus) under Total Payroll */
   function setEmpExtraKpis(weeks) {
     const banner = document.getElementById('summaryBanner');
-    if (!banner) return;
-    const holH   = weeks.reduce((s,w) => s + (w.holidayHours || 0), 0);
-    const holPay = weeks.reduce((s,w) => s + (w.holidayPay || 0), 0);
-    const bonus  = weeks.reduce((s,w) => s + (w.bonus || 0), 0);
+    const totalKpi = document.getElementById('bannerTotal')?.parentElement;
+    if (!banner || !totalKpi) return;
+    const sum = k => weeks.reduce((s,w) => s + (w[k] || 0), 0);
+    const worked = sum('workedPay'), hol = sum('holidayPay'), bonus = sum('bonus');
+    const workedH = sum('workedHours'), holH = sum('holidayHours');
     const bonusWeeks = weeks.filter(w => w.bonus > 0).length;
-    const kpi = (id, label, value, cls, sub) => {
-      let el = document.getElementById(id);
-      if (!el) {
-        el = document.createElement('div');
-        el.id = id; el.className = 'summary-kpi';
-        const rate = document.getElementById('empRatePill');
-        rate ? banner.insertBefore(el, rate) : banner.appendChild(el);
-      }
-      el.innerHTML = `<div class="summary-kpi-label">${label}</div><div class="summary-kpi-value ${cls}">${value}</div><div class="summary-kpi-sub">${sub}</div>`;
-    };
-    kpi('empHolKpi', '🌴 Holiday Pay', '£' + fmt(holPay), 'hol', holH > 0 ? fmtHM(holH) + ' paid holiday' : 'No holiday');
-    kpi('empBonKpi', '🎁 Bonus', '£' + fmt(bonus), 'bon', bonusWeeks ? bonusWeeks + ' week' + (bonusWeeks !== 1 ? 's' : '') : 'No bonus');
-    banner.classList.add('emp-extra');
+    const total = worked + hol + bonus;
+    let el = document.getElementById('empPayMix');
+    if (!el) { el = document.createElement('div'); el.id = 'empPayMix'; totalKpi.appendChild(el); }
+    banner.classList.add('emp-a');
+    if (!(hol > 0 || bonus > 0) || total <= 0) { el.innerHTML = ''; return; }
+    const parts = [
+      { cls:'w', color:'#60a5fa', label:'Worked',  amt:worked, sub: workedH ? fmtHM(workedH) : '' },
+      { cls:'h', color:'#fdba74', label:'🌴 Holiday', amt:hol,  sub: holH ? fmtHM(holH) : '' },
+      { cls:'b', color:'#c4b5fd', label:'🎁 Bonus',   amt:bonus, sub: bonusWeeks ? bonusWeeks + ' wk' + (bonusWeeks !== 1 ? 's' : '') : '' },
+    ].filter(p => p.amt > 0);
+    el.innerHTML =
+      `<div class="pay-mix-bar">${parts.map(p => `<span style="flex:${p.amt};background:${p.color}"></span>`).join('')}</div>` +
+      `<div class="pay-mix-pills">${parts.map(p => `<span class="pay-mix-pill ${p.cls}"><i></i>${p.label} £${fmt(p.amt)}${p.sub ? ` <small>· ${p.sub}</small>` : ''}</span>`).join('')}</div>`;
   }
 
   function fetchMyHourlyRate() {
     const rate = myRecords.length ? myRecords[myRecords.length - 1].hourlyRate : 0;
+    const old = document.getElementById('empRatePill'); if (old) old.remove();
     if (!rate) return;
-    const banner = document.getElementById('summaryBanner');
-    if (!banner) return;
-    const existing = document.getElementById('empRatePill');
-    if (existing) existing.remove();
-    const pill = document.createElement('div');
-    pill.id = 'empRatePill';
-        pill.style.cssText = 'padding:6px 14px;position:relative;z-index:1;border-left:1px solid rgba(255,255,255,.08);';
-    pill.className = 'summary-kpi emp-rate-kpi';
-    pill.innerHTML = `
-      <div style="font-size:9.5px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:rgba(255,255,255,.45);margin-bottom:3px;">Your Rate</div>
-      <div style="font-size:20px;font-weight:700;color:#fff;">£${fmt(rate)}<span style="font-size:12px;font-weight:500;color:rgba(255,255,255,.45)">/hr</span></div>
-    `;
-    banner.appendChild(pill);
-    banner.style.gridTemplateColumns = '';
-    banner.classList.add('has-rate');
+    const pendKpi = document.getElementById('bannerPending')?.parentElement;
+    if (!pendKpi) return;
+    const sub = document.createElement('div');
+    sub.id = 'empRatePill';
+    sub.className = 'summary-kpi-sub';
+    sub.innerHTML = `Your rate <b>£${fmt(rate)}</b>/hr`;
+    pendKpi.appendChild(sub);
   }
 
   function renderEmployeeView() {
