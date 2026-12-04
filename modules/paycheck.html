@@ -444,6 +444,31 @@
 
     .payment-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
+    /* ── PAY BREAKDOWN (worked subtotal · holiday · bonus · total) ── */
+    .pay-bd { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 12px; row-gap: 2px; align-items: baseline; max-width: 340px; }
+    .pay-bd > span { font-size: 11.5px; color: #64748b; line-height: 1.5; min-width: 0; }
+    .pay-bd .bd-lbl { font-weight: 600; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pay-bd .bd-lbl small { font-size: 11px; font-weight: 500; color: #94a3b8; margin-left: 5px; }
+    .pay-bd .bd-amt { text-align: right; font-weight: 700; color: #334155; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pay-bd .hol, .pay-bd .hol small { color: #b45309; }
+    .pay-bd .bon, .pay-bd .bon small { color: #7c3aed; }
+    .pay-bd .bon small { font-style: italic; }
+    .pay-bd .bd-tot { border-top: 1px solid #e2e8f0; padding-top: 3px; margin-top: 2px; font-size: 13px; }
+    .pay-bd .bd-tot.bd-lbl { color: #0f172a; font-weight: 700; }
+    .pay-bd .bd-tot.bd-amt.pending { color: #b45309; }
+    .pay-bd .bd-tot.bd-amt.paid { color: #15803d; }
+
+    .pay-summary { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; margin: 0 0 14px; }
+    .pay-sum-cell { background: #fff; border: 1px solid #e2e8f0; border-radius: 11px; padding: 10px 12px; min-width: 0; }
+    .pay-sum-cell .ps-lbl { font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .5px; }
+    .pay-sum-cell .ps-val { font-size: 16px; font-weight: 800; color: #0f172a; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .pay-sum-cell .ps-sub { font-size: 11px; color: #94a3b8; margin-top: 1px; }
+    .pay-sum-cell.hol { background: #fffbeb; border-color: #fde68a; } .pay-sum-cell.hol .ps-val { color: #b45309; }
+    .pay-sum-cell.bon { background: #f5f3ff; border-color: #ddd6fe; } .pay-sum-cell.bon .ps-val { color: #7c3aed; }
+    .pay-sum-cell.tot { background: #0f172a; border-color: #0f172a; } .pay-sum-cell.tot .ps-lbl { color: rgba(255,255,255,.55); }
+    .pay-sum-cell.tot .ps-val { color: #fff; } .pay-sum-cell.tot .ps-sub { color: rgba(255,255,255,.5); }
+    @media (max-width: 560px) { .pay-summary { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+
     /* ── WEEK NOTES TOGGLE (Digital Ops) ── */
         .week-notes-toggle {
       display: flex; align-items: center; justify-content: center; gap: 3px;
@@ -747,6 +772,10 @@ let allData         = [];
   let customFrom = null;
   let customTo   = null;
 
+  // Holiday taken in the Rota is paid (hours × that week's rate, else the profile rate) from this date on.
+  // Holidays before it were never paid and stay informational only.
+  const HOLIDAY_PAY_FROM = '2026-11-30';
+
   let myRecords    = [];
   let myViewFilter = 'all';
   let myClosures   = [];
@@ -795,7 +824,7 @@ const [shiftsRes, usersRes, closuresRes, tasksRes] = await Promise.all([
           .select('id, employee_id, date, start_time, end_time, type, paid, hourly_rate, bonus, bonus_note, task_id, notes')
           .order('date', { ascending: true }),
         sb.from('users')
-          .select('user_id, first_name, last_name, role, holiday_hours'),
+          .select('user_id, first_name, last_name, role, holiday_hours, hourly_rate'),
         sb.from('rota_closures').select('*'),
         sb.from('rota_tasks').select('id, name')
       ]);
@@ -824,7 +853,8 @@ const [shiftsRes, usersRes, closuresRes, tasksRes] = await Promise.all([
       (usersRes.data || []).forEach(u => {
       userMap[String(u.user_id)] = {
           name: ((u.first_name || '') + ' ' + (u.last_name || '')).trim(),
-          role: u.role || ''
+          role: u.role || '',
+          rate: parseFloat(u.hourly_rate || 0) || 0
         };
       });
 
@@ -835,17 +865,25 @@ const [shiftsRes, usersRes, closuresRes, tasksRes] = await Promise.all([
           .map(t => String(t.id))
       );
 
-// Shifts linked to a Holiday closure row (via shift_id) are excluded from pay entirely
-      
-      const holidayShiftIds = new Set(myClosures.filter(c => c.shiftId).map(c => c.shiftId));
+// Holiday shifts (linked to a Holiday closure row via shift_id) are paid holiday from HOLIDAY_PAY_FROM on;
+      // earlier ones stay out of pay (informational only), as before.
+      const closureByShift = {};
+      myClosures.forEach(c => { if (c.shiftId) closureByShift[c.shiftId] = c; });
+      const holidayShiftIds = new Set(Object.keys(closureByShift));
+      const isPaidHoliday = r => holidayShiftIds.has(String(r.id)) && String(r.date) >= HOLIDAY_PAY_FROM;
       // Map shifts to paycheck records
             allData = (shiftsRes.data || [])
-        .filter(r => r.type !== 'break' && !holidayShiftIds.has(String(r.id))) // exclude breaks and Holiday shifts from pay
+        .filter(r => r.type !== 'break' && (!holidayShiftIds.has(String(r.id)) || isPaidHoliday(r)))
         .map(r => {
           const user  = userMap[String(r.employee_id)] || {};
-          const hours = Math.max(0, (timeToMins(r.end_time) - timeToMins(r.start_time)) / 60);
-          const rate  = parseFloat(r.hourly_rate || 0); // snapshot from the shift row
+          const isHoliday = holidayShiftIds.has(String(r.id));
+          const hours = isHoliday
+            ? (closureByShift[String(r.id)].hours || 8)                       // hours on the Holiday (its start–end), 8 if missing
+            : Math.max(0, (timeToMins(r.end_time) - timeToMins(r.start_time)) / 60);
+          const rate  = parseFloat(r.hourly_rate || 0); // snapshot from the shift row (holiday rate is set below)
           return {
+            isHoliday:    isHoliday,
+            profileRate:  user.rate || 0,
             id:           String(r.id),
             date:         String(r.date),
             employeeId:   String(r.employee_id),
@@ -862,6 +900,21 @@ const [shiftsRes, usersRes, closuresRes, tasksRes] = await Promise.all([
             isDigitalOps: digitalOpsTaskIds.has(String(r.task_id || ''))
           };
         });
+
+      // Holiday pay rate: the rate on that week's worked shifts (latest shift), else the employee's profile rate
+      const workedByEmpWeek = {};
+      allData.forEach(r => {
+        if (r.isHoliday || !(r.hourlyRate > 0)) return;
+        const k = r.employeeId + '|' + getWeekKey(r.date).key;
+        (workedByEmpWeek[k] = workedByEmpWeek[k] || []).push(r);
+      });
+      allData.forEach(r => {
+        if (!r.isHoliday) return;
+        const worked = (workedByEmpWeek[r.employeeId + '|' + getWeekKey(r.date).key] || []).sort((a,b) => a.date.localeCompare(b.date));
+        const rate = worked.length ? worked[worked.length - 1].hourlyRate : (r.profileRate || r.hourlyRate || 0);
+        r.hourlyRate = rate;
+        r.totalPay   = parseFloat((r.totalHours * rate).toFixed(2));
+      });
 
       // Exclude any week that hasn't happened yet (weeks ahead of the current week)
       const now = new Date();
@@ -1006,7 +1059,7 @@ function showEmployeeUI() {
     const showGroups = myViewFilter !== 'history';
     const paidWeeks  = weeks.filter(w => w.paid === 'Yes');
     const unpaidWeeks = weeks.filter(w => w.paid !== 'Yes');
-    let html = '';
+    let html = paySummaryHTML(weeks);
 
     if (showGroups && unpaidWeeks.length) {
       html += sectionHeader('Pending Payment', unpaidWeeks.length, 'pending', unpaidWeeks.reduce((s,w) => s+w.totalPay, 0));
@@ -1104,8 +1157,34 @@ content.innerHTML = `
     </div>
     <div class="myhol-closures-label">Closures in this period</div>
     ${closureRows}
-    <div class="myhol-disclaimer">These hours are informational only and are never included in your pay.</div>
+    <div class="myhol-disclaimer">Holiday from ${new Date(HOLIDAY_PAY_FROM).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})} is paid at your hourly rate and shown in your pay. Earlier holiday was not paid.</div>
   `;
+}
+
+/* Week breakdown: worked subtotal → holiday → bonus → total (only when there's holiday or a bonus) */
+function hasBreakdown(week) { return week.holidayHours > 0 || week.bonus > 0; }
+function weekBreakdownHTML(week, isPaid) {
+  const rows = [];
+  if (week.workedHours > 0 || !week.holidayHours)
+    rows.push(`<span class="bd-lbl">Worked<small>${fmtHM(week.workedHours)} × £${fmt(week.hourlyRate)}</small></span><span class="bd-amt">£${fmt(week.workedPay)}</span>`);
+  if (week.holidayHours > 0)
+    rows.push(`<span class="bd-lbl hol">🌴 Holiday<small>${fmtHM(week.holidayHours)} × £${fmt(week.holidayRate)}</small></span><span class="bd-amt hol">£${fmt(week.holidayPay)}</span>`);
+  if (week.bonus > 0)
+    rows.push(`<span class="bd-lbl bon" title="${escAttr(week.bonusNote||'')}">🎁 Bonus${week.bonusNote ? '<small>' + escHtml(week.bonusNote) + '</small>' : ''}</span><span class="bd-amt bon">£${fmt(week.bonus)}</span>`);
+  rows.push(`<span class="bd-lbl bd-tot">Total<small>${fmtHM(week.totalHours)}</small></span><span class="bd-amt bd-tot ${isPaid?'paid':'pending'}">£${fmt(week.totalPay)}</span>`);
+  return `<div class="pay-bd">${rows.join('')}</div>`;
+}
+/* Period summary: worked subtotal · holiday · bonus · total */
+function paySummaryHTML(weeks) {
+  if (!weeks.length) return '';
+  const sum = k => weeks.reduce((s,w) => s + (w[k] || 0), 0);
+  const holH = sum('holidayHours'), bonus = sum('bonus');
+  return `<div class="pay-summary">
+    <div class="pay-sum-cell"><div class="ps-lbl">Worked hours</div><div class="ps-val">£${fmt(sum('workedPay'))}</div><div class="ps-sub">${fmtHM(sum('workedHours'))} subtotal</div></div>
+    <div class="pay-sum-cell hol"><div class="ps-lbl">🌴 Holiday</div><div class="ps-val">£${fmt(sum('holidayPay'))}</div><div class="ps-sub">${holH > 0 ? fmtHM(holH) + ' paid holiday' : 'none'}</div></div>
+    <div class="pay-sum-cell bon"><div class="ps-lbl">🎁 Bonus</div><div class="ps-val">£${fmt(bonus)}</div><div class="ps-sub">${bonus > 0 ? weeks.filter(w=>w.bonus>0).length + ' week' + (weeks.filter(w=>w.bonus>0).length!==1?'s':'') : 'none'}</div></div>
+    <div class="pay-sum-cell tot"><div class="ps-lbl">Total</div><div class="ps-val">£${fmt(sum('totalPay'))}</div><div class="ps-sub">${fmtHM(sum('totalHours'))}</div></div>
+  </div>`;
 }
 
 function employeeWeekRow(week) {
@@ -1120,7 +1199,7 @@ function employeeWeekRow(week) {
       ? `<div style="font-size:11px;color:#7c3aed;font-weight:600;margin-top:2px;">+£${fmt(week.bonus)} bonus${week.bonusNote ? ' · <span style="font-weight:400;font-style:italic;color:#94a3b8;">' + escHtml(week.bonusNote) + '</span>' : ''}</div>`
       : '';
     const holLine = holHours > 0
-      ? `<div style="font-size:11px;color:#b45309;font-weight:600;margin-top:2px;">🌴 ${fmtHM(holHours)} holiday this week (not included in pay)</div>`
+      ? `<div style="font-size:11px;color:#94a3b8;font-weight:600;margin-top:2px;">🌴 ${fmtHM(holHours)} holiday this week (before holiday pay started — not paid)</div>`
       : '';
         return `<div class="payment-row-wrap">
     <div class="payment-row ${isPaid?'paid-row':'pending-row'}">
@@ -1129,9 +1208,9 @@ function employeeWeekRow(week) {
         ${weekNotesToggleHTML(week, rowKey)}
       </div>
       <div class="payment-info">
+        ${hasBreakdown(week) ? weekBreakdownHTML(week, isPaid) : `
         <div class="payment-hours-row"><span class="payment-hours">${fmtHM(week.totalHours)}</span><span class="payment-rate">@ £${fmt(week.hourlyRate)}/hr</span></div>
-        <div class="payment-amount ${isPaid?'paid':'pending'}">£${fmt(week.totalPay)}</div>
-        ${bonusLine}
+        <div class="payment-amount ${isPaid?'paid':'pending'}">£${fmt(week.totalPay)}</div>`}
         ${holLine}
       </div>
       <div class="payment-actions">${badge}</div>
@@ -1415,38 +1494,46 @@ function employeeWeekRow(week) {
     doc.text('AMOUNT', cols.amount, y + 4.5, { align: 'right' });
     y += 9;
 
-    // Rows
-    const drawRow = (dateLabel, desc, hours, rate, amount, isSubtotal = false) => {
+    // Rows — kind: '' (day), 'sub' (worked subtotal), 'hol' (holiday), 'bon' (bonus), 'tot' (total)
+    const STYLE = {
+      '':  { fill: null,            text: DARK,          bold: false },
+      sub: { fill: [240, 253, 244], text: GREEN,         bold: true  },
+      hol: { fill: [255, 251, 235], text: [180, 83, 9],  bold: false },
+      bon: { fill: [245, 243, 255], text: [124, 58, 237], bold: false },
+      tot: { fill: [241, 245, 249], text: DARK,          bold: true  },
+    };
+    const drawRow = (dateLabel, desc, hours, rate, amount, kind = '') => {
       if (y > ph - 50) {
         doc.addPage();
         y = mt;
       }
+      if (kind === true) kind = 'sub';
+      const st = STYLE[kind] || STYLE[''];
       const rowH = 7;
-      if (isSubtotal) {
-        doc.setFillColor(240, 253, 244);
+      if (st.fill) {
+        doc.setFillColor(...st.fill);
         doc.rect(ml, y, cw, rowH, 'F');
       }
-      doc.setFont('helvetica', isSubtotal ? 'bold' : 'normal');
+      doc.setFont('helvetica', st.bold ? 'bold' : 'normal');
       doc.setFontSize(8);
-      doc.setTextColor(...(isSubtotal ? GREEN : DARK));
+      doc.setTextColor(...st.text);
       doc.text(dateLabel, cols.date + 2, y + 4.5);
       doc.text(desc, cols.desc, y + 4.5);
-      doc.setTextColor(...MUTED);
+      doc.setTextColor(...(kind ? st.text : MUTED));
       doc.text(hours > 0 ? fmtHM(hours) : '', cols.hours, y + 4.5);
       doc.text(rate > 0 ? `£${fmt(rate)}/hr` : '', cols.rate, y + 4.5);
-      doc.setFont('helvetica', isSubtotal ? 'bold' : 'normal');
-      doc.setTextColor(...(isSubtotal ? GREEN : DARK));
+      doc.setFont('helvetica', (st.bold || kind) ? 'bold' : 'normal');
+      doc.setTextColor(...st.text);
       doc.text(`£${fmt(amount)}`, cols.amount, y + 4.5, { align: 'right' });
       doc.setDrawColor(...BORDER);
       doc.setLineWidth(0.2);
       doc.line(ml, y + rowH, pw - mr, y + rowH);
       y += rowH;
     };
+    const dayLbl = d => new Date(d).toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' });
 
     if (mode === 'week') {
-      // Daily breakdown per week
       weeks.sort((a,b) => a.weekKey.localeCompare(b.weekKey)).forEach(week => {
-        // Week header row
         if (weeks.length > 1) {
           doc.setFillColor(...MID);
           doc.rect(ml, y, cw, 6, 'F');
@@ -1456,40 +1543,24 @@ function employeeWeekRow(week) {
           doc.text(`Week: ${week.weekLabel}`, ml + 2, y + 4);
           y += 6;
         }
-        // Daily records for this week
         const weekDayRecs = allRecs
           .filter(r => getWeekKey(r.date).key === week.weekKey)
           .sort((a,b) => a.date.localeCompare(b.date));
-        weekDayRecs.forEach(r => {
-          const d = new Date(r.date);
-          const dayLabel = d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' });
-          drawRow(dayLabel, 'Regular Hours', r.totalHours, r.hourlyRate, r.totalPay);
-        });
-        // Week subtotal (base pay only)
-        const weekBasePay = week.records.reduce((s,r) => s+r.totalPay, 0);
-        drawRow(week.weekLabel, 'WEEK SUBTOTAL', week.totalHours, week.hourlyRate, weekBasePay, true);
-        // Bonus row
-        if (week.bonus > 0) {
-          drawRow('', week.bonusNote ? 'Bonus - ' + week.bonusNote : 'Bonus', 0, 0, week.bonus, false);
-          // Bonus total line
-          doc.setFillColor(245, 243, 255);
-          doc.rect(ml, y, cw, 7, 'F');
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8);
-          doc.setTextColor(124, 58, 237);
-          doc.text('TOTAL (incl. bonus)', cols.date + 2, y + 4.5);
-          doc.text(`£${fmt(weekBasePay + week.bonus)}`, cols.amount, y + 4.5, { align: 'right' });
-          doc.setDrawColor(...BORDER);
-          doc.setLineWidth(0.2);
-          doc.line(ml, y + 7, pw - mr, y + 7);
-          y += 7;
-        }
+        const workedRecs = weekDayRecs.filter(r => !r.isHoliday);
+        const holRecs    = weekDayRecs.filter(r => r.isHoliday);
+        // 1) worked days + worked subtotal
+        workedRecs.forEach(r => drawRow(dayLbl(r.date), 'Regular Hours', r.totalHours, r.hourlyRate, r.totalPay));
+        if (workedRecs.length) drawRow(week.weekLabel, 'WORKED HOURS SUBTOTAL', week.workedHours, week.hourlyRate, week.workedPay, 'sub');
+        // 2) holiday (paid)
+        holRecs.forEach(r => drawRow(dayLbl(r.date), 'Holiday (paid)', r.totalHours, r.hourlyRate, r.totalPay, 'hol'));
+        // 3) bonus
+        if (week.bonus > 0) drawRow('', week.bonusNote ? 'Bonus - ' + week.bonusNote : 'Bonus', 0, 0, week.bonus, 'bon');
+        // 4) total
+        if (holRecs.length || week.bonus > 0) drawRow(week.weekLabel, 'WEEK TOTAL', week.totalHours, 0, week.totalPay, 'tot');
         y += 2;
       });
     } else {
-      // Monthly breakdown with weekly rows
       monthGroups.forEach(group => {
-        // Month header
         doc.setFillColor(...MID);
         doc.rect(ml, y, cw, 6, 'F');
         doc.setFont('helvetica', 'bold');
@@ -1498,42 +1569,32 @@ function employeeWeekRow(week) {
         doc.text(group.label, ml + 2, y + 4);
         y += 6;
 
-        group.weeks.sort((a,b) => a.weekKey.localeCompare(b.weekKey)).forEach(week => {
-          drawRow(week.weekLabel, 'Regular Hours', week.totalHours, week.hourlyRate, week.totalPay);
-        });
-
-        // Month subtotal
-        const mHours = group.weeks.reduce((s,w) => s+w.totalHours, 0);
-        const mPay   = group.weeks.reduce((s,w) => s+w.totalPay, 0);
-        const mRate  = mHours > 0 ? mPay / mHours : 0;
-        const mBonus = group.weeks.reduce((s,w) => s + (w.bonus||0), 0);
-        drawRow(group.label, 'MONTH SUBTOTAL', mHours, mRate, mPay, true);
-        if (mBonus > 0) {
-          drawRow('', 'Bonuses', 0, 0, mBonus, false);
-          doc.setFillColor(245, 243, 255);
-          doc.rect(ml, y, cw, 7, 'F');
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8);
-          doc.setTextColor(124, 58, 237);
-          doc.text('TOTAL (incl. bonuses)', cols.date + 2, y + 4.5);
-          doc.text(`£${fmt(mPay + mBonus)}`, cols.amount, y + 4.5, { align: 'right' });
-          doc.setDrawColor(...BORDER);
-          doc.setLineWidth(0.2);
-          doc.line(ml, y + 7, pw - mr, y + 7);
-          y += 7;
-        }
+        const gw = group.weeks.sort((a,b) => a.weekKey.localeCompare(b.weekKey));
+        // 1) worked hours per week + month worked subtotal
+        gw.filter(w => w.workedHours > 0).forEach(week => drawRow(week.weekLabel, 'Regular Hours', week.workedHours, week.hourlyRate, week.workedPay));
+        const mWorkedH = gw.reduce((s,w) => s + w.workedHours, 0);
+        const mWorkedP = gw.reduce((s,w) => s + w.workedPay, 0);
+        if (mWorkedH > 0) drawRow(group.label, 'WORKED HOURS SUBTOTAL', mWorkedH, mWorkedP / mWorkedH, mWorkedP, 'sub');
+        // 2) holiday (paid), one line per holiday day
+        gw.forEach(week => (week.holidays || []).forEach(r => drawRow(dayLbl(r.date), 'Holiday (paid)', r.totalHours, r.hourlyRate, r.totalPay, 'hol')));
+        // 3) bonuses
+        const mBonus = gw.reduce((s,w) => s + (w.bonus||0), 0);
+        if (mBonus > 0) drawRow('', 'Bonuses', 0, 0, mBonus, 'bon');
+        // 4) month total
+        const mHolH = gw.reduce((s,w) => s + w.holidayHours, 0);
+        if (mHolH > 0 || mBonus > 0) drawRow(group.label, 'MONTH TOTAL', gw.reduce((s,w) => s + w.totalHours, 0), 0, gw.reduce((s,w) => s + w.totalPay, 0), 'tot');
         y += 2;
       });
     }
 
-// ── HOLIDAYS / CLOSURES SUMMARY (informational only, never part of pay) ──
+// ── EARLIER HOLIDAYS (before holiday pay started: informational only, not part of pay) ──
     const periodClosures = getClosuresForPeriod(mode, weeks, monthGroups);
     if (periodClosures.length) {
       y += 3;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.setTextColor(...MUTED);
-      doc.text('HOLIDAYS & CLOSURES (not included in pay)', ml, y);
+      doc.text('EARLIER HOLIDAYS (before holiday pay started - not included in pay)', ml, y);
       y += 4;
       doc.setDrawColor(...BORDER);
       doc.setLineWidth(0.3);
@@ -1564,19 +1625,29 @@ function employeeWeekRow(week) {
     y += 4;
 
     // ── NET PAY TOTAL BOX ──
+    const allW = mode === 'week' ? weeks : monthGroups.flatMap(g => g.weeks);
+    const tWorked = allW.reduce((s,w) => s + (w.workedPay || 0), 0);
+    const tHol    = allW.reduce((s,w) => s + (w.holidayPay || 0), 0);
+    const tBonus  = allW.reduce((s,w) => s + (w.bonus || 0), 0);
+    if (y > ph - 60) { doc.addPage(); y = mt; }
     doc.setFillColor(...DARK);
-    doc.roundedRect(ml, y, cw, 16, 2, 2, 'F');
+    doc.roundedRect(ml, y, cw, 20, 2, 2, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(255, 255, 255);
-    doc.text('NET PAY', ml + 6, y + 10);
+    doc.text('NET PAY', ml + 6, y + 9);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(`Worked £${fmt(tWorked)}   +   Holiday £${fmt(tHol)}   +   Bonus £${fmt(tBonus)}`, ml + 6, y + 15);
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor(74, 222, 128);
     doc.text(`£${fmt(totalPay)}`, pw - mr - 6, y + 10, { align: 'right' });
     doc.setFontSize(8);
     doc.setTextColor(148, 163, 184);
-    doc.text(`${fmtHM(totalHours)} total`, pw - mr - 6, y + 14, { align: 'right' });
-    y += 22;
+    doc.text(`${fmtHM(totalHours)} total`, pw - mr - 6, y + 15.5, { align: 'right' });
+    y += 26;
 
     // ── PAID CONFIRMATION ──
     doc.setFillColor(220, 252, 231);
@@ -1712,14 +1783,14 @@ function renderDrawerHolidayTab(empId){
       </div>
       <div class="myhol-closures-label">Closures in this period</div>
       ${closureRows}
-      <div class="myhol-disclaimer">These hours are informational only and are never included in pay calculations.</div>
+      <div class="myhol-disclaimer">Holiday from ${new Date(HOLIDAY_PAY_FROM).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})} is paid at the week's rate (or the profile rate) and included in pay. Earlier holiday was not paid.</div>
     `;
   }
 
 
     
 function getClosuresForPeriod(mode, weeks, monthGroups){
-    const mine = myClosures.filter(c=>closureAppliesToMe(c));
+    const mine = myClosures.filter(c=>closureAppliesToMe(c) && c.date < HOLIDAY_PAY_FROM);   // paid holidays are in the earnings table
     if (mode==='week') {
       const weekKeys = weeks.map(w=>w.weekKey);
       return mine.filter(c=>weekKeys.includes(getWeekKey(c.date).key)).sort((a,b)=>a.date.localeCompare(b.date));
@@ -1744,14 +1815,14 @@ function getWeekKey(dateStr) {
   }
   function getHolidayHoursForWeek(weekKey) {
     const { mon, sun } = getWeekDateRange(weekKey);
-    return myClosures.filter(c => closureAppliesToMe(c)).filter(c => {
+    return myClosures.filter(c => closureAppliesToMe(c) && c.date < HOLIDAY_PAY_FROM).filter(c => {
       const d = new Date(c.date);
       return d >= mon && d <= sun;
     }).reduce((s,c) => s + c.hours, 0);
   }
   function getHolidayHoursForWeekEmp(weekKey, empId) {
     const { mon, sun } = getWeekDateRange(weekKey);
-    return myClosures.filter(c => closureAppliesToEmp(c, empId)).filter(c => {
+    return myClosures.filter(c => closureAppliesToEmp(c, empId) && c.date < HOLIDAY_PAY_FROM).filter(c => {
       const d = new Date(c.date);
       return d >= mon && d <= sun;
     }).reduce((s,c) => s + c.hours, 0);
@@ -1769,7 +1840,15 @@ function getWeekKey(dateStr) {
     return Object.values(weeks).sort((a,b) => b.weekKey.localeCompare(a.weekKey)).map(w => {
       const bonus     = w.records.reduce((s,r) => s + r.bonus, 0);
       const bonusNote = w.records.find(r => r.bonusNote)?.bonusNote || '';
-      const basePay   = w.records.reduce((s,r) => s+r.totalPay, 0);
+      const worked    = w.records.filter(r => !r.isHoliday);
+      const hols      = w.records.filter(r => r.isHoliday).sort((a,b) => a.date.localeCompare(b.date));
+      const workedHours  = worked.reduce((s,r) => s+r.totalHours, 0);
+      const workedPay    = parseFloat(worked.reduce((s,r) => s+r.totalPay, 0).toFixed(2));
+      const holidayHours = hols.reduce((s,r) => s+r.totalHours, 0);
+      const holidayPay   = parseFloat(hols.reduce((s,r) => s+r.totalPay, 0).toFixed(2));
+      const lastWorked   = worked.filter(r => r.hourlyRate > 0).sort((a,b) => a.date.localeCompare(b.date)).pop();
+      const holidayRate  = hols.length ? hols[hols.length - 1].hourlyRate : 0;
+      const basePay   = parseFloat((workedPay + holidayPay).toFixed(2));
       const notesList = w.records
         .filter(r => r.isDigitalOps && r.notes && r.notes.trim())
         .sort((a,b) => a.date.localeCompare(b.date))
@@ -1781,8 +1860,10 @@ function getWeekKey(dateStr) {
         bonus,
         bonusNote,
         notesList,
+        workedHours, workedPay, holidayHours, holidayPay, holidayRate,
+        holidays:     hols,
         totalPay:     parseFloat((basePay + bonus).toFixed(2)),
-        hourlyRate:   w.records[0]?.hourlyRate || 0,
+        hourlyRate:   lastWorked?.hourlyRate || holidayRate || w.records[0]?.hourlyRate || 0,
         employeeId:   w.records[0]?.employeeId || '',
         employeeName: w.records[0]?.employeeName || '',
       };
@@ -1928,7 +2009,7 @@ function empRow(emp) {
     return '<div class="emp-row" onclick="openDrawer(\'' + escAttr(emp.id) + '\')">' +
       '<div class="emp-avatar">' + initials + '</div>' +
       '<div class="emp-info"><div class="emp-name">' + escHtml(emp.name) + '</div>' +
-      '<div class="emp-meta">' + recs.length + ' shift' + (recs.length !== 1 ? 's' : '') + ' · ' + escHtml(emp.id) + '</div></div>' +
+      '<div class="emp-meta">' + (function(){ const w = recs.filter(r=>!r.isHoliday).length, h = recs.length - w; return w + ' shift' + (w !== 1 ? 's' : '') + (h ? ' · ' + h + ' holiday' + (h !== 1 ? 's' : '') : ''); })() + ' · ' + escHtml(emp.id) + '</div></div>' +
       '<div class="emp-right"><div class="emp-amount">£' + fmt(totalPay) + '</div>' + statusTag + '</div>' +
       '<svg class="emp-row-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
     '</div>';
@@ -1995,14 +2076,14 @@ document.getElementById('drawerFilterBar').innerHTML =
       if (pendWeeks.length) html += '<div class="section-header"><span class="section-title">Pending</span><span class="section-count pending">'+pendWeeks.length+'</span><span class="section-line"></span><span style="font-size:11px;font-weight:700;color:#b45309">£'+fmt(pendWeeks.reduce((s,w)=>s+w.totalPay,0))+'</span></div><div class="payment-rows">'+pendWeeks.map(w=>paymentRow(w,emp.id)).join('')+'</div>';
       if (paidWeeks.length) html += '<div class="section-header" style="margin-top:'+(pendWeeks.length?'8px':'0')+'"><span class="section-title">Paid</span><span class="section-count paid">'+paidWeeks.length+'</span><span class="section-line"></span><span style="font-size:11px;font-weight:700;color:#15803d">£'+fmt(paidWeeks.reduce((s,w)=>s+w.totalPay,0))+'</span></div><div class="payment-rows">'+paidWeeks.map(w=>paymentRow(w,emp.id)).join('')+'</div>';
       if (!html) html = '<p style="font-size:13px;color:#94a3b8;text-align:center;padding:30px 0">No records</p>';
-      document.getElementById('drawerBody').innerHTML = html;
+      document.getElementById('drawerBody').innerHTML = paySummaryHTML(allWeeks) + html;
     } else {
       const label = drawerFilter==='pending'?'Pending':'Paid';
       const cls   = drawerFilter==='pending'?'pending':'paid';
       const tot   = weeks.reduce((s,w)=>s+w.totalPay,0);
       let html = '<div class="section-header"><span class="section-title">'+label+'</span><span class="section-count '+cls+'">'+weeks.length+'</span><span class="section-line"></span><span style="font-size:11px;font-weight:700;color:'+(drawerFilter==='pending'?'#b45309':'#15803d')+'">£'+fmt(tot)+'</span></div>';
       html += weeks.length ? '<div class="payment-rows">'+weeks.map(w=>paymentRow(w,emp.id)).join('')+'</div>' : '<p style="font-size:13px;color:#94a3b8;text-align:center;padding:30px 0">No '+label.toLowerCase()+' weeks</p>';
-      document.getElementById('drawerBody').innerHTML = html;
+      document.getElementById('drawerBody').innerHTML = paySummaryHTML(weeks) + html;
     }
   }
 
@@ -2055,7 +2136,7 @@ function paymentRow(week, empId) {
       ? `<span style="font-size:10px;font-weight:600;color:#7c3aed;background:#f5f3ff;padding:2px 7px;border-radius:5px;border:1px solid #ddd6fe;margin-left:4px;">+£${fmt(week.bonus)} bonus</span>`
       : '';
     const holTag = holHoursAdmin > 0
-      ? `<span style="font-size:10px;font-weight:600;color:#b45309;background:#fffbeb;padding:2px 7px;border-radius:5px;border:1px solid #fde68a;margin-left:4px;">🌴</span>`
+      ? `<span title="${escAttr(fmtHM(holHoursAdmin))} holiday before holiday pay started — not paid" style="font-size:10px;font-weight:600;color:#94a3b8;background:#f8fafc;padding:2px 7px;border-radius:5px;border:1px solid #e2e8f0;margin-left:4px;">🌴 ${fmtHM(holHoursAdmin)} not paid</span>`
       : '';
     const actionBtn = isPaid
       ? `<button class="mark-paid-btn undo-pay" id="btn_${rowKey}" onclick="event.stopPropagation();toggleWeekPaid('${escAttr(empId)}','${escAttr(week.weekKey)}','No')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>Undo</button>`
@@ -2071,11 +2152,9 @@ function paymentRow(week, empId) {
         ${weekNotesToggleHTML(week, rowKey)}
       </div>
       <div class="payment-info">
-        <div class="payment-hours-row"><span class="payment-hours">${fmtHM(week.totalHours)}</span><span class="payment-rate">@ £${fmt(week.hourlyRate)}/hr</span>${bonusTag}${holTag}</div>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <div class="payment-amount ${isPaid?'paid':'pending'}">£${fmt(week.totalPay)}</div>
-          ${hasBonus && week.bonusNote ? `<span style="font-size:10px;color:#94a3b8;font-style:italic;">${escHtml(week.bonusNote)}</span>` : ''}
-        </div>
+        ${hasBreakdown(week) ? weekBreakdownHTML(week, isPaid) + (holHoursAdmin > 0 ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:3px;">🌴 ${fmtHM(holHoursAdmin)} earlier holiday (before holiday pay started — not paid)</div>` : '') : `
+        <div class="payment-hours-row"><span class="payment-hours">${fmtHM(week.totalHours)}</span><span class="payment-rate">@ £${fmt(week.hourlyRate)}/hr</span>${holTag}</div>
+        <div class="payment-amount ${isPaid?'paid':'pending'}">£${fmt(week.totalPay)}</div>`}
       </div>
       <div class="payment-actions">${bonusBtn}${actionBtn}</div>
     </div>
