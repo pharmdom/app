@@ -32,6 +32,14 @@
 
 
   /* ── TOOLBAR ── */
+  .cb-stats { display: inline-flex; align-items: stretch; height: 32px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; flex-shrink: 0; }
+  .cb-stat { display: inline-flex; align-items: center; gap: 5px; padding: 0 11px; font-size: 12px; color: #94a3b8; font-weight: 500; white-space: nowrap; }
+  .cb-stat + .cb-stat { border-left: 1px solid #eef2f6; }
+  .cb-stat svg { width: 13px; height: 13px; color: #cbd5e1; flex-shrink: 0; }
+  .cb-stat b { color: #0f172a; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cb-stat-total { background: #f0fdf4; padding: 0 12px; }
+  .cb-stat-total b { color: #15803d; font-size: 12.5px; }
+  @media (max-width: 640px) { .cb-stat { padding: 0 8px; } .cb-stat > span { display: none; } }
   .cb-toolbar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .cb-chip {
     display: flex; align-items: center; gap: 5px; padding: 4px 10px;
@@ -829,9 +837,12 @@
       </div>
     </div>
     <div class="cb-toolbar-row">
-      <span id="cbCount"     class="cb-chip">0 items</span>
-      <span id="cbSuppliers" class="cb-chip" style="display:none;"></span>
-      <span id="cbUnits"     class="cb-chip" style="display:none;flex-direction:column;line-height:1.3;"></span>
+      <div class="cb-stats" id="cbStats">
+        <span class="cb-stat" title="Lines in this view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><b id="cbCount">0</b><span id="cbCountLbl">items</span></span>
+        <span class="cb-stat" id="cbSuppliersWrap" style="display:none;" title="Suppliers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v8h14v-8"/></svg><b id="cbSuppliers">0</b><span id="cbSuppliersLbl">suppliers</span></span>
+        <span class="cb-stat" id="cbUnitsWrap" style="display:none;" title="Total units"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><b id="cbUnits">0</b><span>units</span></span>
+        <span class="cb-stat cb-stat-total" id="cbValueWrap" style="display:none;" title="Total value"><b id="cbValue">£0.00</b></span>
+      </div>
 <div class="cb-search-wrap">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input type="text" id="cbSearch" class="cb-search" placeholder="Search product, EAN, supplier…" oninput="window.cbSearchInput()">
@@ -2995,14 +3006,13 @@ await _cbFetchTotals();
     _cbFilteredNL = newlines;
     _cbFilteredRepl = replens;
 
-    document.getElementById('cbCount').textContent = _cbTotals.count+' Items';
-    const suppEl=document.getElementById('cbSuppliers');
-    if (suppEl){ suppEl.textContent=_cbTotals.suppliers+' supplier'+(_cbTotals.suppliers!==1?'s':''); suppEl.style.display=_cbTotals.suppliers>0?'flex':'none'; }
-    const unitsEl=document.getElementById('cbUnits');
-    if (unitsEl){
-      unitsEl.innerHTML=_cbTotals.units>0?`${_cbTotals.units.toLocaleString()} units<br><span style="font-size:10.5px;font-weight:600;color:#15803d;">${fmtGBP(_cbTotals.value)}</span>`:'';
-      unitsEl.style.display=_cbTotals.units>0?'flex':'none';
-    }
+    const _st = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const _show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? 'inline-flex' : 'none'; };
+    _st('cbCount', _cbTotals.count.toLocaleString()); _st('cbCountLbl', _cbTotals.count === 1 ? 'item' : 'items');
+    _st('cbSuppliers', _cbTotals.suppliers); _st('cbSuppliersLbl', _cbTotals.suppliers === 1 ? 'supplier' : 'suppliers');
+    _show('cbSuppliersWrap', _cbTotals.suppliers > 0);
+    _st('cbUnits', _cbTotals.units.toLocaleString()); _show('cbUnitsWrap', _cbTotals.units > 0);
+    _st('cbValue', fmtGBP(_cbTotals.value)); _show('cbValueWrap', _cbTotals.units > 0);
 
     if (_cbTotals.count===0) {
       const msgs = {
