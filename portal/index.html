@@ -1468,19 +1468,54 @@ function closeSidebar() {
     .subscribe();
   window.gwRefreshNotifCount = gwRefreshNotifCount;
 
+  // ── FRESH ACCESS ──
+  // Permissions are saved at login; re-read them on every load so changes made in
+  // Team Management show (or disappear) after a simple refresh, without logging out.
+  async function refreshAccess() {
+    if (!user || !user.email) return;
+    try {
+      const res = await Promise.race([
+        sb.from('users').select('user_id, first_name, last_name, email, role, status, permissions, hourly_rate').eq('email', user.email).maybeSingle(),
+        new Promise(r => setTimeout(() => r({ timedOut: true }), 4000)),
+      ]);
+      if (!res || res.timedOut || res.error || !res.data) return;   // keep what we have
+      const d = res.data;
+      if (d.status && d.status !== 'Active') {
+        sessionStorage.removeItem('user'); sessionStorage.removeItem('currentPage');
+        try { await sb.auth.signOut(); } catch (e) {}
+        window.location.href = '../login.html';
+        return;
+      }
+      user.firstName   = d.first_name;
+      user.lastName    = d.last_name;
+      user.role        = d.role;
+      user.permissions = d.permissions || [];
+      user.hourlyRate  = d.hourly_rate || '';
+      sessionStorage.setItem('user', JSON.stringify(user));
+      window.currentUser = user;
+      const fn = ((user.firstName || '') + ' ' + (user.lastName || '')).trim() || user.role;
+      document.getElementById('topbarName').textContent   = (user.firstName || fn).trim();
+      document.getElementById('dropdownName').textContent = fn;
+      document.getElementById('dropdownRole').textContent = user.role;
+      document.getElementById('breadcrumbRole').textContent = user.role;
+      document.getElementById('dropdownTeamItem').style.display = hasPermission('users') ? 'flex' : 'none';
+    } catch (e) { console.warn('Access refresh:', e); }
+  }
+
   // ── INIT ──
-  buildSidebar();
-  const urlParams = new URLSearchParams(window.location.search);
-  const urlPage   = urlParams.get('p');
-  const savedPage = urlPage || sessionStorage.getItem('currentPage');
-  if (savedPage && modules[savedPage]) loadModule(savedPage);
-  else if (savedPage && pages[savedPage]) loadPage(savedPage);
-  else {
+  (async () => {
+    await refreshAccess();
+    buildSidebar();
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlPage   = urlParams.get('p');
+    const savedPage = urlPage || sessionStorage.getItem('currentPage');
     const roleOverview = user.role === 'Warehouse' ? 'overview_warehouse'
       : user.role === 'Digital Ops' ? 'overview_digitalops'
       : 'overview';
-    loadPage(roleOverview);
-  }
+    if (savedPage && modules[savedPage] && hasPermission(modules[savedPage].permission)) loadModule(savedPage);
+    else if (savedPage && pages[savedPage]) loadPage(savedPage);
+    else loadPage(roleOverview);   // includes a saved page whose access was removed
+  })();
   </script>
 
 
