@@ -839,6 +839,15 @@ td.sc-moq-td.none{color:var(--text4,#cbd5e1);font-weight:500}
 .sc-flt-tog input:checked+.sc-flt-sw{background:var(--green,#16a34a)}
 .sc-flt-tog input:checked+.sc-flt-sw::after{transform:translateX(14px)}
 .sc-flt-tog input:focus-visible+.sc-flt-sw{box-shadow:0 0 0 3px rgba(22,163,74,.2)}
+.sc-flt-tabs{display:flex;gap:4px;margin:12px 14px 2px;padding:3px;background:#f1f5f9;border-radius:10px}
+.sc-flt-tab{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;border:none;border-radius:8px;background:transparent;font:inherit;font-size:12px;font-weight:700;color:#64748b;cursor:pointer;transition:all .15s}
+.sc-flt-tab:hover{color:#0f172a}
+.sc-flt-tab.on{background:#fff;color:#0f172a;box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.sc-flt-tab i{display:none;width:6px;height:6px;border-radius:50%;background:var(--role,#1847d4)}
+.sc-flt-tab.dot i{display:inline-block}
+.sc-flt-pane[hidden]{display:none}
+.sc-st-pane{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.sc-st-pane::-webkit-scrollbar{display:none}
 .sc-flt-foot{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#f8fafc;font-size:11.5px;color:#64748b;font-weight:600}
 .sc-flt-clear{border:0;background:transparent;color:#64748b;font-size:11.5px;font-weight:700;font-family:inherit;cursor:pointer;padding:2px 0}
 .sc-flt-clear:hover{color:var(--red,#dc2626)}
@@ -1189,9 +1198,6 @@ td.sc-moq-td.none{color:var(--text4,#cbd5e1);font-weight:500}
       <div class="sc-search-wrap">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input type="text" class="sc-search-input" id="scCatSearch" placeholder="Search EAN, product…" oninput="window.catalogPage=0;renderCatalog()">
-      </div>
-      <div class="sc-cat-filter-wrap">
-        <div class="sc-st" id="scStWrap"></div>
       </div>
       <button type="button" class="sc-flt-btn" id="scFltBtn-cat" onclick="scToggleFilters(event,'cat')" title="Price &amp; cheapest filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span>Filters</span><b class="sc-flt-n" id="scFltN-cat"></b></button>
       <button type="button" class="sc-brj-btn" id="scBrjBtn-cat" onclick="scBulkRejectCheaper('cat')" title="Reject this supplier's unchecked lines wherever another supplier is cheaper"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span>Bulk reject</span></button>
@@ -2015,8 +2021,8 @@ function scStSortVals(vals){
 }
 function populateStatusFilter(){ scStRender(); }
 function scStRender(){
-  const wrap=document.getElementById('scStWrap');if(!wrap)return;
-  const keepTop=wrap.querySelector('.sc-st-scroll')?.scrollTop||0;
+  const pane=document.getElementById('scStPane');
+  const keepTop=pane?.scrollTop||0;
   if(_scSt.sup!==currentSupId){_scSt.sup=currentSupId;_scSt.moq.clear();_scSt.lead.clear();}   // MOQ / lead values belong to one supplier
   const rows=(catalogData||[]).filter(r=>!scIsHidden(r));
   const cnt=(skip,fn)=>{const m=new Map();rows.forEach(r=>{if(!scStPass(r,skip))return;const k=fn(r);m.set(k,(m.get(k)||0)+1);});return m;};
@@ -2040,35 +2046,24 @@ function scStRender(){
         ${picked.length?`<button type="button" class="sc-st-any" onclick="event.stopPropagation();scStClearSec('${sec}')">Any</button>`:''}${ic('<polyline points="6 9 12 15 18 9"/>').replace('<svg ','<svg class="chev" ')}</div>
       ${open?`<div class="sc-st-chips">${chipsHtml}</div>`:''}</div>`;
   };
-  const matching=rows.filter(r=>scStPass(r)).length;
   const active=scStActive();
-  wrap.classList.toggle('active',active);wrap.classList.toggle('open',_scSt.open);
-  wrap.innerHTML=`<button type="button" class="sc-st-btn" onclick="scStOpen()" aria-expanded="${_scSt.open}">${ic('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>')}<span>${hasMoq||hasLead?'MOQ &amp; status':'Status'}</span>${ic('<polyline points="6 9 12 15 18 9"/>').replace('<svg ','<svg class="chev" ')}</button>
-    <div class="sc-st-pop" role="dialog" aria-label="Filter by MOQ and status"><div class="sc-st-scroll">
+  _scSt.hasMoq=hasMoq||hasLead;
+  scFltSyncBtn('cat');
+  const tab=document.getElementById('scFltTab-st');
+  if(tab){tab.classList.toggle('dot',active);const t=tab.querySelector('span');if(t)t.textContent=_scSt.hasMoq?'MOQ & status':'Status';}
+  if(!pane)return;
+  pane.innerHTML=`
       ${hasMoq?(()=>{const lab=v=>v===SC_NONE?'No MOQ':(mLab.get(v)||v);return colSec(ic('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/>'),'MOQ','moq',allM,lab,allM.map(v=>chip('moq',v,lab(v),mC.get(v))).join(''));})():''}
       ${hasLead?(()=>{const lab=v=>v===SC_NONE?'Not given':(lLab.get(v)||v);return colSec(ic('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),'Lead time','lead',allL,lab,allL.map(v=>chip('lead',v,lab(v),lC.get(v))).join(''));})():''}
       <div class="sc-st-sec">${secHd(ic('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'),'Review status','status','')}
-        <div class="sc-st-list">${SC_REVIEW_ST.map(([v,l])=>`<button type="button" class="sc-st-opt${_scSt.status.has(v)?' on':''}" onclick="scStToggle('status','${v}')"><span class="cb">${ic('<polyline points="20 6 9 17 4 12"/>')}</span><span class="l">${l}</span><span class="n${sC.get(v)?'':' zero'}">${(sC.get(v)||0).toLocaleString()}</span></button>`).join('')}</div></div>
-    </div>
-    <div class="sc-st-foot"><button type="button" class="sc-st-clear" onclick="scStClear()" ${active?'':'disabled'}>Clear</button><span class="sc-st-res">${matching.toLocaleString()} matching</span><button type="button" class="sc-st-done" onclick="scStOpen(false)">Done</button></div></div>`;
-  const sc=wrap.querySelector('.sc-st-scroll');if(sc)sc.scrollTop=keepTop;
-  scStPlace();
+        <div class="sc-st-list">${SC_REVIEW_ST.map(([v,l])=>`<button type="button" class="sc-st-opt${_scSt.status.has(v)?' on':''}" onclick="scStToggle('status','${v}')"><span class="cb">${ic('<polyline points="20 6 9 17 4 12"/>')}</span><span class="l">${l}</span><span class="n${sC.get(v)?'':' zero'}">${(sC.get(v)||0).toLocaleString()}</span></button>`).join('')}</div></div>`;
+  pane.scrollTop=keepTop;
 }
-function scStPlace(){
-  const w=document.getElementById('scStWrap');if(!w||!_scSt.open)return;
-  const b=w.querySelector('.sc-st-btn'),p=w.querySelector('.sc-st-pop');if(!b||!p)return;
-  const r=b.getBoundingClientRect(),wd=Math.min(330,window.innerWidth-16);
-  p.style.left=Math.max(8,Math.min(r.left,window.innerWidth-wd-8))+'px';p.style.top=(r.bottom+6)+'px';
-  p.style.maxHeight=Math.max(240,window.innerHeight-r.bottom-18)+'px';
-}
-window.addEventListener('resize',scStPlace);
-function scStApply(){window.catalogPage=0;renderCatalog();}
-window.scStOpen=function(force){_scSt.open=typeof force==='boolean'?force:!_scSt.open;scStRender();};
+function scStApply(){window.catalogPage=0;renderCatalog();scFltPaintCount('cat');}
 window.scStToggle=function(sec,v){const S=_scSt[sec];S.has(v)?S.delete(v):S.add(v);scStApply();};
 window.scStExp=function(sec){_scSt.exp[sec]=!_scSt.exp[sec];scStRender();};
 window.scStClearSec=function(sec){_scSt[sec].clear();scStApply();};
 window.scStClear=function(){_scSt.status.clear();_scSt.moq.clear();_scSt.lead.clear();scStApply();};
-document.addEventListener('click',e=>{const w=document.getElementById('scStWrap');if(_scSt.open&&w&&!w.contains(e.target)){_scSt.open=false;scStRender();}},true);
 
 
 function getFiltered(){
@@ -4238,8 +4233,10 @@ function scFltPriceOk(v,r){
   if(f.max!=null&&c>f.max+1e-9)return false;
   return true;
 }
-function scFltActive(v){const f=_scF[v];return f.cheap||f.offers||f.min!=null||f.max!=null;}
-function scFltCount(v){const f=_scF[v];return (f.cheap?1:0)+(f.offers?1:0)+((f.min!=null||f.max!=null)?1:0);}
+function scFltPriceN(v){const f=_scF[v];return (f.cheap?1:0)+(f.offers?1:0)+((f.min!=null||f.max!=null)?1:0);}
+function scFltStN(v){return v==='cat'?(_scSt.status.size?1:0)+(_scSt.moq.size?1:0)+(_scSt.lead.size?1:0):0;}
+function scFltActive(v){return scFltPriceN(v)+scFltStN(v)>0;}
+function scFltCount(v){return scFltPriceN(v)+scFltStN(v);}
 // Supplier view: cheapest or joint cheapest here, or nobody else stocks it
 function scCatMissingPrices(){
   const out=new Set();catalogData.forEach(r=>{const e=String(r.ean||'').trim();if(e&&_scPx[e]===undefined&&!_scPxWait.has(normEan(e))&&!_scPxTried.has(normEan(e)))out.add(e);});
@@ -4280,8 +4277,9 @@ function scFltSyncBtn(v){
   const b=document.getElementById('scFltBtn-'+v),c=document.getElementById('scFltN-'+v);
   if(b)b.classList.toggle('on',n>0);
   if(c){c.textContent=n||'';c.style.display=n?'':'none';}
+  const pt=document.getElementById('scFltTab-price');if(pt&&pt.dataset.v===v)pt.classList.toggle('dot',scFltPriceN(v)>0);
 }
-function scFltClear(v){_scF[v]={min:null,max:null,cheap:false,offers:false};const pop=document.getElementById('scFltPop');if(pop&&pop.dataset.v===v){pop.remove();scToggleFilters(null,v);}scFltRender(v);}
+function scFltClear(v){_scF[v]={min:null,max:null,cheap:false,offers:false};if(v==='cat'){_scSt.status.clear();_scSt.moq.clear();_scSt.lead.clear();}const pop=document.getElementById('scFltPop');if(pop&&pop.dataset.v===v){pop.remove();scToggleFilters(null,v);}scFltRender(v);}
 function scFltPaintCount(v){
   const el=document.getElementById('scFltShow');if(!el)return;
   const n=v==='cat'?getFiltered().length:scAcFiltered().length;
@@ -4312,7 +4310,15 @@ function scToggleFilters(e,v){
   const role=document.getElementById(v==='ac'?'scAllCatOverlay':'scRoot');
   if(role)['--role','--role-bg','--role-bd'].forEach(x=>{const y=role.style.getPropertyValue(x);if(y)pop.style.setProperty(x,y);});
   const lo=f.min!=null?f.min:S.lo,hi=f.max!=null?f.max:S.hi;
+  const tabs=v==='cat';
+  if(tabs&&!window._scFltTab)window._scFltTab='price';
+  const onSt=tabs&&window._scFltTab==='st';
   pop.innerHTML=`
+    ${tabs?`<div class="sc-flt-tabs" role="tablist">
+      <button type="button" role="tab" class="sc-flt-tab${onSt?'':' on'}${scFltPriceN(v)?' dot':''}" id="scFltTab-price" data-v="${v}" data-tab="price" aria-selected="${!onSt}"><span>Price</span><i></i></button>
+      <button type="button" role="tab" class="sc-flt-tab${onSt?' on':''}${scFltStN(v)?' dot':''}" id="scFltTab-st" data-tab="st" aria-selected="${onSt}"><span>${_scSt.hasMoq?'MOQ &amp; status':'Status'}</span><i></i></button>
+    </div>`:''}
+    <div class="sc-flt-pane" data-pane="price"${onSt?' hidden':''}>
     <div class="sc-flt-sec">
       <div class="sc-flt-h"><span>Price</span><button type="button" class="sc-flt-reset" data-act="rp">Reset</button></div>
       <div class="sc-flt-range" id="scFltRangeLbl"></div>
@@ -4339,6 +4345,8 @@ function scToggleFilters(e,v){
         <input type="checkbox" id="scFltOffers"${f.offers?' checked':''}><span class="sc-flt-sw"></span>
       </label>
     </div>
+    </div>
+    ${tabs?`<div class="sc-flt-pane sc-st-pane" data-pane="st" id="scStPane"${onSt?'':' hidden'}></div>`:''}
     <div class="sc-flt-foot"><span id="scFltShow"></span><button type="button" class="sc-flt-clear" data-act="clear">Clear all</button></div>`;
   document.body.appendChild(pop);
   btn.classList.add('open');
@@ -4377,13 +4385,21 @@ function scToggleFilters(e,v){
   pop.addEventListener('click',ev=>{
     const a=ev.target.closest('[data-act]')?.dataset.act;
     if(a==='rp'){_scF[v].min=null;_scF[v].max=null;loI.value=0;hiI.value=FLT_N;mnI.value='';mxI.value='';paint();scFltRender(v);}
-    if(a==='clear'){_scF[v]={min:null,max:null,cheap:false,offers:false};loI.value=0;hiI.value=FLT_N;mnI.value='';mxI.value='';pop.querySelector('#scFltCheap').checked=false;pop.querySelector('#scFltOffers').checked=false;paint();scFltRender(v);}
+    if(a==='clear'){_scF[v]={min:null,max:null,cheap:false,offers:false};if(v==='cat'){_scSt.status.clear();_scSt.moq.clear();_scSt.lead.clear();}loI.value=0;hiI.value=FLT_N;mnI.value='';mxI.value='';pop.querySelector('#scFltCheap').checked=false;pop.querySelector('#scFltOffers').checked=false;paint();scFltRender(v);}
+    const tb=ev.target.closest('.sc-flt-tab');
+    if(tb){window._scFltTab=tb.dataset.tab;pop.querySelectorAll('.sc-flt-tab').forEach(x=>{const on=x===tb;x.classList.toggle('on',on);x.setAttribute('aria-selected',on);});
+      pop.querySelectorAll('.sc-flt-pane').forEach(p=>p.hidden=p.dataset.pane!==tb.dataset.tab);scFltPlace(pop,btn);}
   });
   pop.addEventListener('pointerdown',ev=>ev.stopPropagation());
   paint();scFltPaintCount(v);
+  if(tabs)scStRender();
+  scFltPlace(pop,btn);
+}
+function scFltPlace(pop,btn){
   const r=btn.getBoundingClientRect(),pw=pop.offsetWidth;
   pop.style.left=Math.max(10,Math.min(r.left,window.innerWidth-pw-10))+'px';
   pop.style.top=(r.bottom+8)+'px';
+  const sp=pop.querySelector('#scStPane');if(sp)sp.style.maxHeight=Math.max(220,window.innerHeight-r.bottom-150)+'px';
 }
 function scCloseFilters(){const p=document.getElementById('scFltPop');if(p){document.getElementById('scFltBtn-'+p.dataset.v)?.classList.remove('open');p.remove();}}
 if(window._scFltClose){document.removeEventListener('pointerdown',window._scFltClose,true);document.removeEventListener('keydown',window._scFltKey);}
