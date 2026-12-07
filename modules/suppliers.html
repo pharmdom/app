@@ -245,6 +245,8 @@ th.sc-moq-th{white-space:nowrap}
 td.sc-moq-td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;font-size:12px;font-weight:700;color:var(--text2,#334155);font-variant-numeric:tabular-nums}
 td.sc-moq-td.none{color:var(--text4,#cbd5e1);font-weight:500}
 .sc-meta-t.lead{background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc}
+.sc-meta-t.instock{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
+.sc-meta-t.due{background:#fffbeb;color:#b45309;border:1px solid #fde68a}
 /* MOQ & status filter */
 .sc-st{position:relative}
 .sc-st-btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border-radius:9px;border:1.5px solid var(--border,#e2e8f0);background:var(--surface2,#f8fafc);color:var(--text2,#334155);font-size:12px;font-weight:700;font-family:var(--font);cursor:pointer;white-space:nowrap;transition:all .15s}
@@ -1978,11 +1980,18 @@ const SC_REVIEW_ST=[['Approved','Approved'],['Rejected','Rejected'],['New price'
 const _scSt={status:new Set(),moq:new Set(),lead:new Set(),open:false,sup:null};
 const SC_NONE='__no_value__';
 const scStKey=v=>{const t=String(v??'').trim();return t||SC_NONE;};
+const scMoqKey=v=>{const t=String(v??'').replace(/\s+/g,' ').trim().toLowerCase();if(!t)return SC_NONE;return t.split(' ').map(w=>w.length>3&&/[a-z]s$/.test(w)&&!/ss$/.test(w)?w.slice(0,-1):w).join(' ');};
+const scLeadKey=v=>{const li=scLeadInfo(v);return li?(li.kind+':'+li.label.toLowerCase()):SC_NONE;};
+function scLeadRank(k){
+  if(k===SC_NONE)return[9e9,0];if(k.startsWith('stock:'))return[-2,0];if(k.startsWith('due:'))return[-1,0];
+  const t=k.slice(5),m=t.match(/(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*(day|week|month)/);
+  if(!m)return[8e9,0];const u=m[3]==='day'?1:m[3]==='week'?7:30;return[+m[1]*u,(+(m[2]||m[1]))*u];
+}
 function scStActive(){return !!(_scSt.status.size||_scSt.moq.size||_scSt.lead.size);}
 function scStPass(r,skip){
   if(skip!=='status'&&_scSt.status.size){const st=r.status||'__none__';if(!_scSt.status.has(st))return false;}
-  if(skip!=='moq'&&_scSt.moq.size&&!_scSt.moq.has(scStKey(r.moq)))return false;
-  if(skip!=='lead'&&_scSt.lead.size&&!_scSt.lead.has(scStKey(r.lead_time)))return false;
+  if(skip!=='moq'&&_scSt.moq.size&&!_scSt.moq.has(scMoqKey(r.moq)))return false;
+  if(skip!=='lead'&&_scSt.lead.size&&!_scSt.lead.has(scLeadKey(r.lead_time)))return false;
   return true;
 }
 function scStSortVals(vals){
@@ -1997,8 +2006,13 @@ function scStRender(){
   const rows=(catalogData||[]).filter(r=>!scIsHidden(r));
   const cnt=(skip,fn)=>{const m=new Map();rows.forEach(r=>{if(!scStPass(r,skip))return;const k=fn(r);m.set(k,(m.get(k)||0)+1);});return m;};
   const hasMoq=rows.some(r=>String(r.moq??'').trim()),hasLead=rows.some(r=>String(r.lead_time??'').trim());
-  const mC=hasMoq?cnt('moq',r=>scStKey(r.moq)):null,lC=hasLead?cnt('lead',r=>scStKey(r.lead_time)):null,sC=cnt('status',r=>r.status||'__none__');
-  const allM=hasMoq?scStSortVals([...new Set(rows.map(r=>scStKey(r.moq)))]):[],allL=hasLead?scStSortVals([...new Set(rows.map(r=>scStKey(r.lead_time)))]):[];
+  const mC=hasMoq?cnt('moq',r=>scMoqKey(r.moq)):null,lC=hasLead?cnt('lead',r=>scLeadKey(r.lead_time)):null,sC=cnt('status',r=>r.status||'__none__');
+  // label each group by its most common spelling in the file
+  const labelOf=(fn,raw)=>{const by=new Map();rows.forEach(r=>{const k=fn(r);if(k===SC_NONE)return;const t=raw(r);const m=by.get(k)||new Map();m.set(t,(m.get(t)||0)+1);by.set(k,m);});const out=new Map();by.forEach((m,k)=>out.set(k,[...m].sort((a,b)=>b[1]-a[1])[0][0]));return out;};
+  const mLab=hasMoq?labelOf(r=>scMoqKey(r.moq),r=>String(r.moq).replace(/\s+/g,' ').trim()):new Map();
+  const lLab=hasLead?labelOf(r=>scLeadKey(r.lead_time),r=>scLeadInfo(r.lead_time).label):new Map();
+  const allM=hasMoq?scStSortVals([...new Set(rows.map(r=>scMoqKey(r.moq)))]):[];
+  const allL=hasLead?[...new Set(rows.map(r=>scLeadKey(r.lead_time)))].sort((a,b)=>{const x=scLeadRank(a),y=scLeadRank(b);return x[0]-y[0]||x[1]-y[1]||a.localeCompare(b);}):[];
   const chip=(sec,v,label,n)=>`<button type="button" class="sc-st-chip ${sec}${_scSt[sec].has(v)?' on':''}${n?'':' zero'}" onclick="scStToggle('${sec}',this.dataset.v)" data-v="${esc(v)}" title="${esc(label)}"><span class="l">${esc(label)}</span><span class="n">${(n||0).toLocaleString()}</span></button>`;
   const ic=(d)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const secHd=(icon,t,sec,note)=>`<div class="sc-st-hd">${icon}${t}${note?`<span class="r">${note}</span>`:''}${_scSt[sec].size?`<button type="button" class="sc-st-any" onclick="scStClearSec('${sec}')">Any</button>`:''}</div>`;
@@ -2008,9 +2022,9 @@ function scStRender(){
   wrap.innerHTML=`<button type="button" class="sc-st-btn" onclick="scStOpen()" aria-expanded="${_scSt.open}">${ic('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>')}<span>${hasMoq||hasLead?'MOQ &amp; status':'Status'}</span>${ic('<polyline points="6 9 12 15 18 9"/>').replace('<svg ','<svg class="chev" ')}</button>
     <div class="sc-st-pop" role="dialog" aria-label="Filter by MOQ and status"><div class="sc-st-scroll">
       ${hasMoq?`<div class="sc-st-sec">${secHd(ic('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/>'),'MOQ','moq',`${allM.filter(v=>v!==SC_NONE).length} value${allM.filter(v=>v!==SC_NONE).length!==1?'s':''} in the file`)}
-        <div class="sc-st-chips">${allM.map(v=>chip('moq',v,v===SC_NONE?'No MOQ':v,mC.get(v))).join('')}</div></div>`:''}
+        <div class="sc-st-chips">${allM.map(v=>chip('moq',v,v===SC_NONE?'No MOQ':(mLab.get(v)||v),mC.get(v))).join('')}</div></div>`:''}
       ${hasLead?`<div class="sc-st-sec">${secHd(ic('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),'Lead time','lead','')}
-        <div class="sc-st-chips">${allL.map(v=>chip('lead',v,v===SC_NONE?'Not given':v,lC.get(v))).join('')}</div></div>`:''}
+        <div class="sc-st-chips">${allL.map(v=>chip('lead',v,v===SC_NONE?'Not given':(lLab.get(v)||v),lC.get(v))).join('')}</div></div>`:''}
       <div class="sc-st-sec">${secHd(ic('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'),'Review status','status','')}
         <div class="sc-st-list">${SC_REVIEW_ST.map(([v,l])=>`<button type="button" class="sc-st-opt${_scSt.status.has(v)?' on':''}" onclick="scStToggle('status','${v}')"><span class="cb">${ic('<polyline points="20 6 9 17 4 12"/>')}</span><span class="l">${l}</span><span class="n${sC.get(v)?'':' zero'}">${(sC.get(v)||0).toLocaleString()}</span></button>`).join('')}</div></div>
     </div>
@@ -3210,15 +3224,24 @@ const COL_MAP={
   barcode:['barcode','outer barcode','internal barcode','pack ean'],
   product_image:['image','image url','product image','photo','img'],
   moq:['minimum order','min order','moq','minimum order qty','minimum order quantity','min order qty'],
-  lead_time:[],   // set per supplier once their lead-time column is known
+  lead_time:['lead time','leadtime','lead-time'],   // a 'Notes' column also maps here when its values read like lead times (Sian)
+  stock_qty:['total stock','stock qty','total stock qty','stock quantity'],
 };
+/* A 'Notes' column counts as lead time only when most filled values look like 'Lead Time …' / 'In Stock' / 'Available - Due In' */
+const SC_LEAD_RX=/^(lead\s*time\b|in\s*stock$|available\b.*due\s*in$|due\s*in$)/i;
+function scLooksLikeLead(rows,col){
+  let n=0,hit=0;
+  for(const r of rows||[]){const v=String(r?.[col]??'').trim();if(!v)continue;n++;if(SC_LEAD_RX.test(v))hit++;if(n>=300)break;}
+  return n>0&&hit/n>=0.8;
+}
 
-function detectMapping(headers){
+function detectMapping(headers,rows){
   const map={};
   Object.entries(COL_MAP).forEach(([col,aliases])=>{
     const found=headers.find(h=>aliases.includes(h.toLowerCase().trim()));
     map[col]=found||'';
   });
+  if(!map.lead_time){const notes=headers.find(h=>h.toLowerCase().trim()==='notes');if(notes&&scLooksLikeLead(rows,notes))map.lead_time=notes;}
   // If ean didn't map but there's a BARCODE column, use it for EAN
   // If barcode didn't map but EAN column exists, use it for barcode
   const barcodeCol=headers.find(h=>h.toLowerCase().trim()==='barcode'||h.toLowerCase().trim()==='outer barcode');
@@ -3236,7 +3259,7 @@ function detectMapping(headers){
 let currentMapping={};
 
 function showImportPreview(headers,rows){
-  currentMapping=detectMapping(headers);
+  currentMapping=detectMapping(headers,rows);
   window.currentMapping=currentMapping;
   const preview=rows.slice(0,15);
   document.getElementById('scImportZone').style.display='none';
@@ -3253,7 +3276,7 @@ document.getElementById('scImportResult').innerHTML=`
           const opts=['<option value="">— ignore —</option>',...headers.map(h=>`<option value="${esc(h)}" ${currentMapping[col]===h?'selected':''}>${esc(h)}</option>`)].join('');
           return`<div style="display:flex;flex-direction:column;gap:3px">
             <label style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:${isRequired?'var(--accent)':'var(--text3)'}">
-              ${col==='moq'?'MOQ (minimum order)':col.replace(/_/g,' ')}${isRequired?' *':''}
+              ${col==='moq'?'MOQ (minimum order)':col==='stock_qty'?'total stock':col.replace(/_/g,' ')}${isRequired?' *':''}
             </label>
             <select data-col="${col}" onchange="currentMapping['${col}']=this.value;window.currentMapping=currentMapping;this.style.borderColor=this.value?'var(--border)':'var(--red-bd)'" style="color:var(--text);background:var(--surface);border:1.5px solid ${isRequired&&!currentMapping[col]?'var(--red-bd)':'var(--border)'};border-radius:6px;padding:5px 8px;font-size:12px;font-family:var(--font);outline:none">${opts}</select>
           </div>`;
@@ -3346,7 +3369,7 @@ async function doImport(){
 const tid=toast('Analysing '+importRows.length+' rows…','loading',0);
   try{
     // Fetch existing rows for this supplier to check duplicates
-    const{data:existing}=await sb.from('catalog').select('id,ean,cost,cost_note,supplier_id,moq,lead_time').eq('supplier_id',importSupId);
+    const{data:existing}=await sb.from('catalog').select('id,ean,cost,cost_note,supplier_id,moq,lead_time,stock_qty').eq('supplier_id',importSupId);
     const existingMap={};
     (existing||[]).forEach(r=>{
       const k=normEan(r.ean);
@@ -3384,6 +3407,7 @@ const tid=toast('Analysing '+importRows.length+' rows…','loading',0);
         product_image:getVal(row,'product_image')||null,
         moq:getVal(row,'moq')||null,
         lead_time:getVal(row,'lead_time')||null,
+        stock_qty:getVal(row,'stock_qty')||null,
         supplier_id:importSupId,
         supplier_name:sup.name,
         supplier_email:sup.contact||null,
@@ -3401,12 +3425,12 @@ const toInsertNew=[];
 const toUpdate=[];
 let skipped=0;
 let idCounter=maxNum,keptCost=0;const noteSet=[];
-const metaSet={moq:[],lead_time:[]};   // MOQ / lead time changes on lines already in the catalog (only when the file has that column)
+const metaSet={moq:[],lead_time:[],stock_qty:[]};   // MOQ / lead time changes on lines already in the catalog (only when the file has that column)
 
 deduped.forEach(row=>{
       const eanKey=normEan(row.ean);
       const match=existingMap[eanKey];
-      if(match)['moq','lead_time'].forEach(f=>{if(mapping[f]&&(row[f]||null)!==(match[f]||null))metaSet[f].push({id:match.id,v:row[f]||null});});
+      if(match)['moq','lead_time','stock_qty'].forEach(f=>{if(mapping[f]&&(row[f]||null)!==(match[f]||null))metaSet[f].push({id:match.id,v:row[f]||null});});
       if(!match){
         row.id='CAT-'+String(++idCounter).padStart(4,'0');
         toInsertNew.push(row);return;
@@ -3491,7 +3515,7 @@ toUpdate.forEach(u=>{
         }
 
         // MOQ / lead time on existing lines — saved whether or not the price changed
-        for(const f of ['moq','lead_time']){
+        for(const f of ['moq','lead_time','stock_qty']){
           const byV=new Map();metaSet[f].forEach(n=>{const k=n.v==null?'\u0000':n.v;(byV.get(k)||byV.set(k,[]).get(k)).push(n.id);});
           for(const[k,ids]of byV){
             const v=k==='\u0000'?null:k;
@@ -3925,10 +3949,27 @@ function scEanClick(e,el){
   else window.open('https://www.google.com/search?tbm=isch&q='+encodeURIComponent(ean),'_blank','noopener');
 }
 /* MOQ / lead time from the supplier's file, shown under the EAN on the row of the price tags */
+/* Lead time as written in the file → what it means: in stock / due in / a lead time */
+function scLeadInfo(raw){
+  const t=String(raw??'').replace(/\s+/g,' ').trim();
+  if(!t)return null;
+  if(/^in stock$/i.test(t))return{kind:'stock',label:'In stock'};
+  if(/^(available\b.*)?due in$/i.test(t))return{kind:'due',label:'Due in'};
+  const rest=t.replace(/^lead\s*time[:\s-]*/i,'').trim()||t;
+  return{kind:'lead',label:rest};
+}
+function scStockNum(v){
+  const t=String(v??'').trim();if(!t)return'';
+  const n=Number(t.replace(/,/g,''));
+  return isFinite(n)&&t!==''?n.toLocaleString():t;
+}
 function scMetaTags(r){
-  const l=String(r.lead_time??'').trim();
-  if(!l)return'';
-  return `<div class="sc-meta"><span class="sc-meta-t lead" title="Lead time (from the supplier's file): ${esc(l)}">Lead: ${esc(l)}</span></div>`;
+  const raw=String(r.lead_time??'').trim(),li=scLeadInfo(raw);
+  if(!li)return'';
+  const tip=`title="From the supplier's file: ${esc(raw)}"`;
+  if(li.kind==='stock'){const q=scStockNum(r.stock_qty);return `<div class="sc-meta"><span class="sc-meta-t instock" ${tip}>In stock${q?` · ${esc(q)}`:''}</span></div>`;}
+  if(li.kind==='due')return `<div class="sc-meta"><span class="sc-meta-t due" ${tip}>Due in</span></div>`;
+  return `<div class="sc-meta"><span class="sc-meta-t lead" ${tip}>Lead: ${esc(li.label)}</span></div>`;
 }
 /* MOQ column (before Cost): only when the lines shown have MOQ values; sized to the longest value */
 function scMoqColW(rows){
