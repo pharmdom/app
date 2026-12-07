@@ -242,7 +242,8 @@ html,body{font-family:var(--font);font-size:14px;color:var(--text);background:va
 .sc-meta{display:flex;flex-wrap:wrap;align-items:center;gap:3px 4px;margin-top:4px}
 .sc-meta-t{display:inline-block;max-width:100%;font-size:10.5px;font-weight:700;line-height:1.35;padding:1px 7px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 th.sc-moq-th{white-space:nowrap}
-td.sc-moq-td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;font-size:12px;font-weight:700;color:var(--text2,#334155);font-variant-numeric:tabular-nums}
+th.sc-moq-th,td.sc-moq-td{padding-left:10px!important;padding-right:12px!important}
+td.sc-moq-td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px;font-size:12px;font-weight:700;color:var(--text2,#334155);font-variant-numeric:tabular-nums}
 td.sc-moq-td.none{color:var(--text4,#cbd5e1);font-weight:500}
 .sc-meta-t.lead{background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc}
 .sc-meta-t.instock{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
@@ -2981,10 +2982,10 @@ function renderAllCatalog(){
   cnt.style.display='';
   const body=document.getElementById('scAllCatBody');
   if(!total){body.innerHTML=scFltActive('ac')?`<div class="sc-state"><p>No products match these filters</p><button type="button" class="sc-flt-clear-big" onclick="scFltClear('ac')">Clear filters</button></div>`:'<div class="sc-state"><p>No products found</p></div>';return;}
-  const acMoq=data.some(r=>String(r.moq??'').trim());
+  const acMoqW=scMoqColW(display),acMoq=acMoqW>0;
   let html=`<table class="sc-allcat-table"><thead><tr>
     ${acBulkMode?'<th style="width:32px"><input type="checkbox" class="sc-row-cb" onchange="document.querySelectorAll(\'.sc-ac-cb-item\').forEach(c=>{c.checked=this.checked;if(c.checked)acSelectedIds.add(c.dataset.id);else acSelectedIds.delete(c.dataset.id)});updateAcBulkCount()"></th>':''}
-    <th style="width:136px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th>${acMoq?'<th class="sc-moq-th" style="width:1%">MOQ</th>':''}<th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
+    <th style="width:136px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th>${acMoq?`<th class="sc-moq-th" style="width:${acMoqW}px;min-width:${acMoqW}px;max-width:${acMoqW}px">MOQ</th>`:''}<th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
   </tr></thead><tbody>`;
   const eanGroups={};
   display.forEach(r=>{
@@ -3995,9 +3996,16 @@ function scMetaTags(r){
   return `<div class="sc-meta"><span class="sc-meta-t lead" ${tip}>Lead time: ${esc(li.label)}</span></div>`;
 }
 /* MOQ column (before Cost): only when the lines shown have MOQ values; sized to the longest value */
+let _scMoqCtx=null;
 function scMoqColW(rows){
-  let n=0;rows.forEach(r=>{const t=String(r.moq??'').trim();if(t.length>n)n=t.length;});
-  return n?Math.min(130,Math.max(54,n*7.5+24)):0;
+  const vals=new Set();rows.forEach(r=>{const t=String(r.moq??'').trim();if(t)vals.add(t);});
+  if(!vals.size)return 0;
+  if(!_scMoqCtx){_scMoqCtx=document.createElement('canvas').getContext('2d');}
+  const ff=getComputedStyle(document.body).fontFamily||'sans-serif';
+  _scMoqCtx.font='700 12px '+ff;
+  let w=_scMoqCtx.measureText('MOQ').width;
+  vals.forEach(v=>{const m=_scMoqCtx.measureText(v).width;if(m>w)w=m;});
+  return Math.min(150,Math.ceil(w)+22);   // text + 10px left / 12px right padding; very long values get '…' and a tooltip
 }
 function scMoqCell(r){
   const t=String(r.moq??'').trim();
