@@ -912,14 +912,14 @@
       // OOS watch — each weekly cycle after a line was recorded counts as one check
       const thisWeek = weekStart(now);
       const lineByK = {}; lines.forEach(l => lineByK[normEan(l.sku)] = l);
-      const watchUp = []; const watchByK = {};
+      const watchUp = []; const watchByK = {}; const endedNow = new Set();
       watch.forEach(w => {
         const k = normEan(w.sku); const nw = { ...w };
         if (w.active) {
           const lastWeek = weekStart(new Date(w.last_check_at || w.first_oos_at));
           if (thisWeek > lastWeek) { nw.checks = (w.checks || 0) + 1; nw.last_check_at = now.toISOString(); }
           const l = lineByK[k]; if (l) nw.last_stock = l.current_stock;
-          if (nw.checks > WATCH_WEEKS) { nw.active = false; nw.ended_reason = 'Checked for ' + WATCH_WEEKS + ' weeks'; nw.checks = WATCH_WEEKS; }
+          if (nw.checks > WATCH_WEEKS) { nw.active = false; nw.ended_reason = 'Checked for ' + WATCH_WEEKS + ' weeks'; nw.checks = WATCH_WEEKS; endedNow.add(k); }
           nw.updated_at = now.toISOString();
           if (nw.checks !== w.checks || nw.active !== w.active || nw.last_stock !== w.last_stock) watchUp.push(nw);
         }
@@ -929,6 +929,7 @@
         if (!(l.current_stock <= 0)) return;
         const k = normEan(l.sku), w = watchByK[k];
         if (w && w.active) return;
+        if (endedNow.has(k)) return;   // its watch ended in this run — it can start again next time, not twice in one save
         const nw = { sku: l.sku, name: l.name, ean: l.ean, image_url: l.image_url, first_oos_at: now.toISOString(), last_stock: l.current_stock,
           checks: 0, last_check_at: now.toISOString(), active: true, ended_reason: null, updated_at: now.toISOString() };
         watchByK[k] = nw; watchUp.push(nw);
@@ -971,8 +972,10 @@
       const drop = existing.filter(r => !seen.has(normEan(r.sku)) && !keepAsIs(r) && !keepRej(r)).map(r => r.sku);
 
       await inChunks(drop, 200, async c => { const { error } = await sb.from('replen2_skus').delete().in('sku', c); if (error) throw error; });
-      await inChunks(save, 400, async c => { const { error } = await sb.from('replen2_skus').upsert(c, { onConflict: 'sku' }); if (error) throw error; });
-      if (watchUp.length) await inChunks(watchUp, 400, async c => { const { error } = await sb.from('replen2_oos_watch').upsert(c, { onConflict: 'sku' }); if (error) throw error; });
+      const oneEach = arr => { const m = new Map(); arr.forEach(r => m.set(String(r.sku).trim(), r)); return [...m.values()]; };
+      const saveRows = oneEach(save), watchRows = oneEach(watchUp);
+      await inChunks(saveRows, 400, async c => { const { error } = await sb.from('replen2_skus').upsert(c, { onConflict: 'sku' }); if (error) throw error; });
+      if (watchRows.length) await inChunks(watchRows, 400, async c => { const { error } = await sb.from('replen2_oos_watch').upsert(c, { onConflict: 'sku' }); if (error) throw error; });
       // incoming POs for this cycle (only the latest cycle's lines are kept)
       const poRows = poLines.map(l => ({ cycle_id: cyc.id, supplier_name: l.supplier_name, reference_number: l.reference_number, status: l.status,
         expected_date: l.expected_date ? l.expected_date.toISOString() : null, sku: String(l.raw_sku).trim(), qty: l.qty, cost: l.cost, currency: l.currency }));
