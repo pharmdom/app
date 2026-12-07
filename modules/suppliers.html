@@ -267,6 +267,17 @@ td.sc-moq-td.none{color:var(--text4,#cbd5e1);font-weight:500}
 .sc-st-hd{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.5px;margin-bottom:9px}
 .sc-st-hd svg{width:13px;height:13px;color:#94a3b8}
 .sc-st-hd .r{font-weight:600;text-transform:none;letter-spacing:0;color:#94a3b8;font-size:11px;margin-left:4px}
+.sc-st-sec.col{padding:0}
+.sc-st-hd.tog{margin:0;padding:12px 14px;cursor:pointer;user-select:none;transition:background .12s}
+.sc-st-hd.tog:hover{background:#f8fafc}
+.sc-st-hd.tog:focus-visible{outline:2px solid #93c5fd;outline-offset:-2px}
+.sc-st-hd.tog .chev{margin-left:auto;width:14px;height:14px;color:#94a3b8;transition:transform .18s}
+.sc-st-hd.tog .sc-st-any{margin-left:auto;margin-right:2px}
+.sc-st-hd.tog .sc-st-any+.chev{margin-left:8px}
+.sc-st-sec.col.open .sc-st-hd.tog .chev{transform:rotate(180deg)}
+.sc-st-sec.col .sc-st-chips{padding:0 14px 12px}
+.sc-st-hd .pk{margin-left:4px;font-weight:700;text-transform:none;letter-spacing:0;font-size:11px;color:#1d4ed8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 auto;max-width:150px}
+.sc-st-sec.col.has .sc-st-hd.tog>svg:first-child{color:#2563eb}
 .sc-st-any{margin-left:auto;border:none;background:none;font:inherit;font-size:11px;font-weight:700;text-transform:none;letter-spacing:0;color:#2563eb;cursor:pointer;padding:0}
 .sc-st-chips{display:flex;flex-wrap:wrap;gap:6px}
 .sc-st-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 10px;border-radius:999px;border:1.5px solid #e2e8f0;background:#fff;font:inherit;font-size:12px;font-weight:700;color:#334155;cursor:pointer}
@@ -1977,7 +1988,7 @@ async function doDeleteSupplier(sid){
 /* "MOQ & status" filter: MOQ and Lead time (only when this supplier's file has them) + Review status.
    Ticks within a section are OR, sections combine with AND. */
 const SC_REVIEW_ST=[['Approved','Approved'],['Rejected','Rejected'],['New price','Price changes'],['New','New lines'],['__none__','No status']];
-const _scSt={status:new Set(),moq:new Set(),lead:new Set(),open:false,sup:null};
+const _scSt={status:new Set(),moq:new Set(),lead:new Set(),open:false,sup:null,exp:{moq:false,lead:false}};   // MOQ / Lead time sections start collapsed
 const SC_NONE='__no_value__';
 const scStKey=v=>{const t=String(v??'').trim();return t||SC_NONE;};
 const scMoqKey=v=>{const t=String(v??'').replace(/\s+/g,' ').trim().toLowerCase();if(!t)return SC_NONE;return t.split(' ').map(w=>w.length>3&&/[a-z]s$/.test(w)&&!/ss$/.test(w)?w.slice(0,-1):w).join(' ');};
@@ -2016,15 +2027,22 @@ function scStRender(){
   const chip=(sec,v,label,n)=>`<button type="button" class="sc-st-chip ${sec}${_scSt[sec].has(v)?' on':''}${n?'':' zero'}" onclick="scStToggle('${sec}',this.dataset.v)" data-v="${esc(v)}" title="${esc(label)}"><span class="l">${esc(label)}</span><span class="n">${(n||0).toLocaleString()}</span></button>`;
   const ic=(d)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const secHd=(icon,t,sec,note)=>`<div class="sc-st-hd">${icon}${t}${note?`<span class="r">${note}</span>`:''}${_scSt[sec].size?`<button type="button" class="sc-st-any" onclick="scStClearSec('${sec}')">Any</button>`:''}</div>`;
+  /* collapsible section (MOQ / Lead time): header toggles; when closed it shows what's picked, or how many values there are */
+  const colSec=(icon,t,sec,vals,lab,chipsHtml)=>{
+    const open=_scSt.exp[sec],picked=vals.filter(v=>_scSt[sec].has(v)),nVals=vals.filter(v=>v!==SC_NONE).length;
+    const note=picked.length?`<span class="pk">${picked.map(v=>esc(lab(v))).join(' · ')}</span>`:`<span class="r">${nVals} value${nVals!==1?'s':''}</span>`;
+    return `<div class="sc-st-sec col${open?' open':''}${picked.length?' has':''}">
+      <div class="sc-st-hd tog" role="button" tabindex="0" aria-expanded="${open}" onclick="scStExp('${sec}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();scStExp('${sec}')}">${icon}${t}${note}
+        ${picked.length?`<button type="button" class="sc-st-any" onclick="event.stopPropagation();scStClearSec('${sec}')">Any</button>`:''}${ic('<polyline points="6 9 12 15 18 9"/>').replace('<svg ','<svg class="chev" ')}</div>
+      ${open?`<div class="sc-st-chips">${chipsHtml}</div>`:''}</div>`;
+  };
   const matching=rows.filter(r=>scStPass(r)).length;
   const active=scStActive();
   wrap.classList.toggle('active',active);wrap.classList.toggle('open',_scSt.open);
   wrap.innerHTML=`<button type="button" class="sc-st-btn" onclick="scStOpen()" aria-expanded="${_scSt.open}">${ic('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>')}<span>${hasMoq||hasLead?'MOQ &amp; status':'Status'}</span>${ic('<polyline points="6 9 12 15 18 9"/>').replace('<svg ','<svg class="chev" ')}</button>
     <div class="sc-st-pop" role="dialog" aria-label="Filter by MOQ and status"><div class="sc-st-scroll">
-      ${hasMoq?`<div class="sc-st-sec">${secHd(ic('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/>'),'MOQ','moq',`${allM.filter(v=>v!==SC_NONE).length} value${allM.filter(v=>v!==SC_NONE).length!==1?'s':''} in the file`)}
-        <div class="sc-st-chips">${allM.map(v=>chip('moq',v,v===SC_NONE?'No MOQ':(mLab.get(v)||v),mC.get(v))).join('')}</div></div>`:''}
-      ${hasLead?`<div class="sc-st-sec">${secHd(ic('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),'Lead time','lead','')}
-        <div class="sc-st-chips">${allL.map(v=>chip('lead',v,v===SC_NONE?'Not given':(lLab.get(v)||v),lC.get(v))).join('')}</div></div>`:''}
+      ${hasMoq?(()=>{const lab=v=>v===SC_NONE?'No MOQ':(mLab.get(v)||v);return colSec(ic('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/>'),'MOQ','moq',allM,lab,allM.map(v=>chip('moq',v,lab(v),mC.get(v))).join(''));})():''}
+      ${hasLead?(()=>{const lab=v=>v===SC_NONE?'Not given':(lLab.get(v)||v);return colSec(ic('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),'Lead time','lead',allL,lab,allL.map(v=>chip('lead',v,lab(v),lC.get(v))).join(''));})():''}
       <div class="sc-st-sec">${secHd(ic('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'),'Review status','status','')}
         <div class="sc-st-list">${SC_REVIEW_ST.map(([v,l])=>`<button type="button" class="sc-st-opt${_scSt.status.has(v)?' on':''}" onclick="scStToggle('status','${v}')"><span class="cb">${ic('<polyline points="20 6 9 17 4 12"/>')}</span><span class="l">${l}</span><span class="n${sC.get(v)?'':' zero'}">${(sC.get(v)||0).toLocaleString()}</span></button>`).join('')}</div></div>
     </div>
@@ -2043,6 +2061,7 @@ window.addEventListener('resize',scStPlace);
 function scStApply(){window.catalogPage=0;renderCatalog();}
 window.scStOpen=function(force){_scSt.open=typeof force==='boolean'?force:!_scSt.open;scStRender();};
 window.scStToggle=function(sec,v){const S=_scSt[sec];S.has(v)?S.delete(v):S.add(v);scStApply();};
+window.scStExp=function(sec){_scSt.exp[sec]=!_scSt.exp[sec];scStRender();};
 window.scStClearSec=function(sec){_scSt[sec].clear();scStApply();};
 window.scStClear=function(){_scSt.status.clear();_scSt.moq.clear();_scSt.lead.clear();scStApply();};
 document.addEventListener('click',e=>{const w=document.getElementById('scStWrap');if(_scSt.open&&w&&!w.contains(e.target)){_scSt.open=false;scStRender();}},true);
@@ -2091,10 +2110,11 @@ function renderCatalog(){
   const display=data.slice(catalogPage*PAGE,(catalogPage+1)*PAGE);
   const outer=document.createElement('div');outer.className='sc-tbl-outer';
   const moqW=scMoqColW(data);
+  const eanW=data.some(r=>String(r.lead_time??'').trim())?136:110;   // room for 'Lead time: 4-5 wks' / 'In Stock: 1,240' under the EAN
   let html=`<table class="sc-cat-table" style="table-layout:fixed">
   <colgroup>
     ${bulkSelectMode?'<col style="width:32px">'  :''}
-    <col id="col-ean" style="width:110px">
+    <col id="col-ean" style="width:${eanW}px">
     <col id="col-name">
     ${moqW?`<col id="col-moq" style="width:${moqW}px">`:''}
     <col id="col-cost" style="width:80px">
@@ -2104,7 +2124,7 @@ function renderCatalog(){
   </colgroup>
   <thead><tr>
     ${bulkSelectMode?'<th style="width:32px"><input type="checkbox" class="sc-row-cb" onchange="document.querySelectorAll(\'.sc-row-cb-item\').forEach(c=>{c.checked=this.checked;if(c.checked)selectedIds.add(c.dataset.id);else selectedIds.delete(c.dataset.id)});updateBulkCount()"></th>':''}
-    <th class="resizable-th" style="width:110px">EAN</th>
+    <th class="resizable-th" style="width:${eanW}px">EAN</th>
     <th class="resizable-th">Product Name</th>
     ${moqW?`<th class="resizable-th sc-moq-th" style="width:${moqW}px">MOQ</th>`:''}
     <th class="resizable-th" style="width:80px">Cost</th>
@@ -2962,7 +2982,7 @@ function renderAllCatalog(){
   const acMoq=data.some(r=>String(r.moq??'').trim());
   let html=`<table class="sc-allcat-table"><thead><tr>
     ${acBulkMode?'<th style="width:32px"><input type="checkbox" class="sc-row-cb" onchange="document.querySelectorAll(\'.sc-ac-cb-item\').forEach(c=>{c.checked=this.checked;if(c.checked)acSelectedIds.add(c.dataset.id);else acSelectedIds.delete(c.dataset.id)});updateAcBulkCount()"></th>':''}
-    <th style="width:130px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th>${acMoq?'<th class="sc-moq-th" style="width:1%">MOQ</th>':''}<th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
+    <th style="width:136px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th>${acMoq?'<th class="sc-moq-th" style="width:1%">MOQ</th>':''}<th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
   </tr></thead><tbody>`;
   const eanGroups={};
   display.forEach(r=>{
