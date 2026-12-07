@@ -2844,9 +2844,9 @@ function renderBySupplier(data,area){
     // same as the Kanban card: % saved vs the cheapest catalog price + each catalog supplier's price
     const catSup=((_catalogMap[String(r.ean||'').trim()]?.suppliers)||[]).filter(x=>!isNaN(parseFloat(x.cost))).slice().sort((a,b)=>parseFloat(a.cost)-parseFloat(b.cost));
     const saved=below?`<span class="savings-badge bs-saved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>${((cmin-c)/cmin*100).toFixed(1)}% saved</span>`:'';
-    // only catalog suppliers that are cheaper than this offer
-    const cheaperCat=c==null?[]:catSup.filter(x=>parseFloat(x.cost)<c-0.005);
-    const catBox=cheaperCat.length?`<span class="bs-cbox hi" title="Catalog suppliers selling this EAN for less than this offer"><b class="ind">▲</b>${cheaperCat.map(x=>`<span class="cs">${esc(String(x.name||'').split(' ')[0])} <b>${esc(fmtCost(x.cost))}</b></span>`).join('<i>·</i>')}</span>`:'';
+    // the cheapest catalog price only; colour says how the offer compares with the catalog (green below all, yellow in range, red above all)
+    const best=catSup[0];
+    const catBox=best?`<span class="bs-cbox ${below?'lo':above?'hi':'mid'}" title="Cheapest in the catalog${catSup.length>1?` (of ${catSup.length} suppliers)`:''}: ${esc(best.name)} ${esc(fmtCost(best.cost))}">${below?'<b class="ind">▼</b>':above?'<b class="ind">▲</b>':''}<span class="cs">${esc(String(best.name||'').split(' ')[0])} <b>${esc(fmtCost(best.cost))}</b></span></span>`:'';
     const sub=(saved||catBox)?`<div class="bs-sub">${catBox}${saved}</div>`:'';
     const oth=others.length?others.slice(0,2).map(o=>{const v=parseFloat(o.cost),cl=c==null?'':v<c-0.005?'lo':v>c+0.005?'hi':'eq';return `<span class="bs-o ${cl}">${esc(ofCanon(o.name))} <b>${fmtCost(v)}</b></span>`;}).join('')+(others.length>2?`<span class="bs-more">+${others.length-2}</span>`:''):'<span class="bs-none">Only offer</span>';
     return `<tr class="${appr?'appr':''}" data-id="${esc(rid)}">
