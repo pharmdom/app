@@ -1,6 +1,7 @@
 <style>
 /* ── RETURNS TRACKER (all classes prefixed rt-) ── */
-#rtPage { font-family: 'Inter', system-ui, sans-serif; color: #0f172a; padding: 6px 12px 24px; font-size: 13px; }
+#rtPage { font-family: 'Inter', system-ui, sans-serif; color: #0f172a; padding: 0 4px; font-size: 13px; display: flex; flex-direction: column; height: calc(100vh - 64px - 30px); overflow: hidden; }
+#rtPage > .rt-head, #rtPage > .rt-cards, #rtPage > .rt-cond, #rtPage > .rt-tools { flex-shrink: 0; }
 #rtPage *, #rtPage *::before, #rtPage *::after { box-sizing: border-box; }
 .rt-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .rt-title { font-size: 16px; font-weight: 800; letter-spacing: -.2px; }
@@ -31,8 +32,15 @@ button.rt-card:hover { border-color: #cbd5e1; box-shadow: 0 2px 8px rgba(15,23,4
 .rt-acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 
 .rt-cond { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; color: #64748b; }
-.rt-cond .lbl { font-weight: 700; color: #334155; margin-right: 4px; }
-.rt-cond button { border: none; background: none; font: inherit; padding: 0; cursor: pointer; }
+.rt-cond { display: block; padding: 0; }
+.rt-cond .rt-cond-tog { display: flex; align-items: center; gap: 8px; width: 100%; border: none; background: none; font: inherit; cursor: pointer; padding: 8px 12px; color: #334155; font-size: 12px; font-weight: 700; text-align: left; }
+.rt-cond-tog svg { width: 14px; height: 14px; color: #94a3b8; transition: transform .18s; }
+.rt-cond.open .rt-cond-tog svg { transform: rotate(180deg); }
+.rt-cond-tog .sum { font-weight: 500; color: #94a3b8; }
+.rt-cond-body { display: none; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
+.rt-cond.open .rt-cond-body { display: flex; }
+.rt-cond.open .rt-cond-tog .sum { display: none; }
+.rt-cond-body button { border: none; background: none; font: inherit; padding: 0; cursor: pointer; }
 
 .rt-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; line-height: 1.4; }
 .rt-pill svg { width: 12px; height: 12px; }
@@ -57,7 +65,7 @@ button.rt-card:hover { border-color: #cbd5e1; box-shadow: 0 2px 8px rgba(15,23,4
 .rt-search input { width: 100%; height: 32px; border: 1.5px solid #e2e8f0; border-radius: 9px; padding: 0 10px 0 31px; font: inherit; font-size: 12.5px; outline: none; }
 .rt-search input:focus { border-color: #93c5fd; }
 
-.rt-tablewrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; overflow: auto; }
+.rt-tablewrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; overflow: auto; flex: 1; min-height: 0; }
 .rt-table { width: 100%; border-collapse: collapse; min-width: 980px; }
 .rt-table th { position: sticky; top: 0; z-index: 1; background: #f8fafc; font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .4px; text-align: left; padding: 9px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
 .rt-table th.wh, .rt-table td.wh { background: #f6fbf4; }
@@ -125,6 +133,7 @@ button.rt-pill:hover { filter: brightness(.96); }
 .rt-spin { width: 14px; height: 14px; border: 2px solid #bfdbfe; border-top-color: #2563eb; border-radius: 50%; animation: rtspin .7s linear infinite; }
 @keyframes rtspin { to { transform: rotate(360deg); } }
 
+@media (max-width: 640px) { #rtPage { height: auto; overflow: visible; } .rt-tablewrap { max-height: 70vh; } }
 @media (max-width: 900px) { .rt-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rt-search { margin-left: 0; width: 100%; } }
 </style>
 
@@ -190,6 +199,8 @@ button.rt-pill:hover { filter: brightness(.96); }
   };
   const ACT_IC = { 'Restock': IC.restock, 'SAFE-T': IC.shield, 'Shipping claim': IC.claim };
 
+  let condOpen = false;
+  window.rtToggleCond = () => { condOpen = !condOpen; const el = document.getElementById('rtCond'); el.classList.toggle('open', condOpen); el.querySelector('.rt-cond-tog').setAttribute('aria-expanded', condOpen); };
   let rows = [], view = 'all', typeF = '', q = '', shown = PAGE, openId = null, lastUpload = null;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtD = d => d ? new Date(d + (String(d).length === 10 ? 'T00:00:00' : '')).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
@@ -269,8 +280,11 @@ button.rt-pill:hover { filter: brightness(.96); }
         <div class="rt-acts">${Object.keys(c.act).map(k => `<span class="rt-pill ${PILL.action[k]}">${ACT_IC[k]}${k} <span class="n">${c.act[k]}</span></span>`).join('')}</div>
         <div class="rt-cs"><b>${c.open}</b> not yet marked completed</div>
       </button>`;
-    document.getElementById('rtCond').innerHTML = `<span class="lbl">Condition</span>` +
-      CONDITIONS.map(k => `<button onclick="window.rtSearchSet('${k}')" title="Show ${esc(k)}"><span class="rt-pill ${PILL.condition[k]}">${esc(k)} <span class="n">${c.cond[k]}</span></span></button>`).join('');
+    const condEl = document.getElementById('rtCond');
+    const recorded = CONDITIONS.reduce((t, k) => t + c.cond[k], 0);
+    condEl.classList.toggle('open', condOpen);
+    condEl.innerHTML = `<button class="rt-cond-tog" onclick="window.rtToggleCond()" aria-expanded="${condOpen}">Condition <span class="sum">· ${recorded} recorded</span><span style="margin-left:auto">${IC.chev}</span></button>
+      <div class="rt-cond-body">${CONDITIONS.map(k => `<button onclick="window.rtSearchSet('${k}')" title="Show ${esc(k)}"><span class="rt-pill ${PILL.condition[k]}">${esc(k)} <span class="n">${c.cond[k]}</span></span></button>`).join('')}</div>`;
     const chips = [['all', 'All', c.all], ['check', 'To check', c.check], ['transit', 'In transit', c.tr], ['checked', 'Checked', c.checked], ['open', 'Actions open', c.open]];
     document.getElementById('rtChips').innerHTML = chips.map(([k, l, n]) => `<button class="rt-chip${view === k ? ' on' : ''}" onclick="window.rtView('${k}')">${l} <span class="n">${n}</span></button>`).join('');
     renderTable();
@@ -406,9 +420,7 @@ button.rt-pill:hover { filter: brightness(.96); }
           ${act ? `<button class="rt-opt${draft.warehouse_action === 'Completed' ? ' on' : ''}" style="margin-left:auto;padding:5px 10px" onclick="window.rtDraft('warehouse_action','${draft.warehouse_action === 'Completed' ? '' : 'Completed'}')">${draft.warehouse_action === 'Completed' ? '✓ Completed' : 'Mark completed'}</button>` : ''}</div>
       </div>
       <div class="rt-pf">
-        <button class="rt-btn" onclick="window.rtClosePanel()">Close</button>
-        <button class="rt-btn" style="margin-left:auto" onclick="window.rtSavePanel(false)">Save</button>
-        <button class="rt-btn green" onclick="window.rtSavePanel(true)" ${next ? '' : 'disabled title="No other returns waiting to be checked"'}>Save · next</button>
+        <button class="rt-btn green" style="margin-left:auto" onclick="window.rtSavePanel(true)" ${next ? '' : 'title="Nothing else is waiting to be checked"'}>${next ? 'Save · next' : 'Save'}</button>
       </div>`;
     window._rtNext = next ? next.id : null;
   }
