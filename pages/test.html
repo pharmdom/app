@@ -42,8 +42,10 @@ button.rt-card:hover { border-color: #cbd5e1; box-shadow: 0 2px 8px rgba(15,23,4
 .rt-filt-btn .tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; }
 .rt-filt-btn .tag.s { background: #f5f3ff; color: #6d28d9; }
 .rt-filt-btn .tag.more { background: #f1f5f9; color: #475569; }
-.rt-filt-pop { display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 320px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 14px 36px rgba(15,23,42,.16); overflow: hidden; }
-.rt-filt.open .rt-filt-pop { display: block; }
+.rt-filt-pop { display: none; position: fixed; z-index: 1200; width: 320px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 14px 36px rgba(15,23,42,.16); overflow: hidden; flex-direction: column; font-family: 'Inter', system-ui, sans-serif; }
+.rt-filt.open .rt-filt-pop { display: flex; }
+.rt-fscroll { overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; }
+.rt-ffoot { flex-shrink: 0; }
 .rt-fsec { padding: 12px 14px; }
 .rt-fsec + .rt-fsec { border-top: 1px solid #f1f5f9; }
 .rt-fhd { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 9px; }
@@ -164,7 +166,7 @@ button.rt-pill:hover { filter: brightness(.96); }
 @keyframes rtspin { to { transform: rotate(360deg); } }
 
 @media (max-width: 640px) { #rtPage { height: auto; overflow: visible; } .rt-tablewrap { max-height: 70vh; } }
-@media (max-width: 900px) { .rt-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rt-filt { margin-left: 0; } .rt-filt-pop { left: 0; right: auto; } .rt-search { width: 100%; } }
+@media (max-width: 900px) { .rt-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rt-filt { margin-left: 0; } .rt-search { width: 100%; } }
 </style>
 
 <div id="rtPage">
@@ -225,7 +227,16 @@ button.rt-pill:hover { filter: brightness(.96); }
   const ACT_IC = { 'Restock': IC.restock, 'SAFE-T': IC.shield, 'Shipping claim': IC.claim };
 
   let filtOpen = false; const condF = new Set();
-  window.rtToggleFilt = (force) => { filtOpen = typeof force === 'boolean' ? force : !filtOpen; const el = document.getElementById('rtFilt'); if (el) { el.classList.toggle('open', filtOpen); const b = el.querySelector('.rt-filt-btn'); if (b) b.setAttribute('aria-expanded', filtOpen); } };
+  function placeFilt() {
+    const el = document.getElementById('rtFilt'); if (!el || !filtOpen) return;
+    const b = el.querySelector('.rt-filt-btn'), pop = el.querySelector('.rt-filt-pop'); if (!b || !pop) return;
+    const r = b.getBoundingClientRect(), w = Math.min(320, window.innerWidth - 16);
+    pop.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + 'px';
+    pop.style.top = (r.bottom + 6) + 'px';
+    pop.style.maxHeight = Math.max(220, window.innerHeight - r.bottom - 18) + 'px';
+  }
+  window.rtToggleFilt = (force) => { filtOpen = typeof force === 'boolean' ? force : !filtOpen; const el = document.getElementById('rtFilt'); if (el) { el.classList.toggle('open', filtOpen); const b = el.querySelector('.rt-filt-btn'); if (b) b.setAttribute('aria-expanded', filtOpen); } placeFilt(); };
+  window.addEventListener('resize', placeFilt);
   let rows = [], view = 'all', typeF = '', q = '', shown = PAGE, openId = null, lastUpload = null;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtD = d => d ? new Date(d + (String(d).length === 10 ? 'T00:00:00' : '')).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
@@ -324,15 +335,16 @@ button.rt-pill:hover { filter: brightness(.96); }
     const tiles = [['', 'All', ''], [CUST, 'Customer', '#2563eb'], [SHIP, 'Shipping', '#7c3aed']];
     el.classList.toggle('open', filtOpen); el.classList.toggle('active', active);
     el.innerHTML = `<button class="rt-filt-btn" onclick="window.rtToggleFilt()" aria-expanded="${filtOpen}">
-        ${SVG('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>')}Type &amp; condition${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}${IC.chev.replace('<svg ', '<svg class="chev" ')}</button>
-      <div class="rt-filt-pop" role="dialog" aria-label="Filter by return type and condition">
+        ${SVG('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>')}Type &amp; condition${IC.chev.replace('<svg ', '<svg class="chev" ')}</button>
+      <div class="rt-filt-pop" role="dialog" aria-label="Filter by return type and condition"><div class="rt-fscroll">
         <div class="rt-fsec"><div class="rt-fhd">${SVG('<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>')}Return type</div>
           <div class="rt-ftiles">${tiles.map(([v, l, col]) => `<button class="rt-ftile${typeF === v ? ' on' : ''}" onclick="window.rtSetType('${v}')"><span class="t">${col ? `<i style="background:${col}"></i>` : ''}${l}</span><span class="n">${nType[v]}</span></button>`).join('')}</div></div>
         <div class="rt-fsec"><div class="rt-fhd">${SVG('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>')}Condition<span class="r">${recorded} recorded</span></div>
-          <div class="rt-fconds">${CONDITIONS.map(k => `<button class="rt-fcond${condF.has(k) ? ' on' : ''}" onclick="window.rtToggleCondF('${k}')"><span class="cb">${IC.check}</span><span class="rt-pill ${PILL.condition[k]}">${esc(k)}</span><span class="cnt${nCond[k] ? '' : ' z'}">${nCond[k]}</span></button>`).join('')}</div></div>
+          <div class="rt-fconds">${CONDITIONS.map(k => `<button class="rt-fcond${condF.has(k) ? ' on' : ''}" onclick="window.rtToggleCondF('${k}')"><span class="cb">${IC.check}</span><span class="rt-pill ${PILL.condition[k]}">${esc(k)}</span><span class="cnt${nCond[k] ? '' : ' z'}">${nCond[k]}</span></button>`).join('')}</div></div></div>
         <div class="rt-ffoot"><button class="clr" onclick="window.rtClearFilt()" ${active ? '' : 'disabled'}>Clear</button><span class="res" style="margin-left:auto">${filtered().length} matching</span>
           <button class="rt-btn dark" style="height:30px;padding:0 12px" onclick="window.rtToggleFilt(false)">Done</button></div>
       </div>`;
+    placeFilt();
   }
   function filtered() {
     const t = q.trim().toLowerCase();
