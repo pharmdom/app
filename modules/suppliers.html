@@ -241,7 +241,9 @@ html,body{font-family:var(--font);font-size:14px;color:var(--text);background:va
 /* MOQ / lead tags under the EAN */
 .sc-meta{display:flex;flex-wrap:wrap;align-items:center;gap:3px 4px;margin-top:4px}
 .sc-meta-t{display:inline-block;max-width:100%;font-size:10.5px;font-weight:700;line-height:1.35;padding:1px 7px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sc-meta-t.moq{background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe}
+th.sc-moq-th{white-space:nowrap}
+td.sc-moq-td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;font-size:12px;font-weight:700;color:var(--text2,#334155);font-variant-numeric:tabular-nums}
+td.sc-moq-td.none{color:var(--text4,#cbd5e1);font-weight:500}
 .sc-meta-t.lead{background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc}
 /* MOQ & status filter */
 .sc-st{position:relative}
@@ -2074,11 +2076,13 @@ function renderCatalog(){
   if(catalogPage>=totalPages)catalogPage=0;
   const display=data.slice(catalogPage*PAGE,(catalogPage+1)*PAGE);
   const outer=document.createElement('div');outer.className='sc-tbl-outer';
+  const moqW=scMoqColW(data);
   let html=`<table class="sc-cat-table" style="table-layout:fixed">
   <colgroup>
     ${bulkSelectMode?'<col style="width:32px">'  :''}
     <col id="col-ean" style="width:110px">
     <col id="col-name">
+    ${moqW?`<col id="col-moq" style="width:${moqW}px">`:''}
     <col id="col-cost" style="width:80px">
     <col id="col-status" style="width:110px">
     <col id="col-agent" style="width:90px">
@@ -2088,6 +2092,7 @@ function renderCatalog(){
     ${bulkSelectMode?'<th style="width:32px"><input type="checkbox" class="sc-row-cb" onchange="document.querySelectorAll(\'.sc-row-cb-item\').forEach(c=>{c.checked=this.checked;if(c.checked)selectedIds.add(c.dataset.id);else selectedIds.delete(c.dataset.id)});updateBulkCount()"></th>':''}
     <th class="resizable-th" style="width:110px">EAN</th>
     <th class="resizable-th">Product Name</th>
+    ${moqW?`<th class="resizable-th sc-moq-th" style="width:${moqW}px">MOQ</th>`:''}
     <th class="resizable-th" style="width:80px">Cost</th>
     <th class="resizable-th" style="width:110px">Status</th>
     <th class="resizable-th" style="width:90px">Agent</th>
@@ -2116,6 +2121,7 @@ html+=`<tr data-kid="${id}" style="animation-delay:${Math.min(i,20)*0.02}s">
   ${scEanHtml(ean)}${scMetaTags(r)}
 </td>
       <td class="sc-pn-td" style="max-width:0"><div class="sc-pn" title="${esc(r.product_name||'')}">${esc(r.product_name||'—')}</div>${scPxCell(r)}</td>
+      ${moqW?scMoqCell(r):''}
       <td>${scCostCell(r,cost,priceIndicator)}</td>
       <td>
         <select class="sc-status-sel ${statusCls}" id="status_${id}" onchange="updateStatus('${id}',this.value)" onclick="event.stopPropagation()">
@@ -2939,9 +2945,10 @@ function renderAllCatalog(){
   cnt.style.display='';
   const body=document.getElementById('scAllCatBody');
   if(!total){body.innerHTML=scFltActive('ac')?`<div class="sc-state"><p>No products match these filters</p><button type="button" class="sc-flt-clear-big" onclick="scFltClear('ac')">Clear filters</button></div>`:'<div class="sc-state"><p>No products found</p></div>';return;}
+  const acMoq=data.some(r=>String(r.moq??'').trim());
   let html=`<table class="sc-allcat-table"><thead><tr>
     ${acBulkMode?'<th style="width:32px"><input type="checkbox" class="sc-row-cb" onchange="document.querySelectorAll(\'.sc-ac-cb-item\').forEach(c=>{c.checked=this.checked;if(c.checked)acSelectedIds.add(c.dataset.id);else acSelectedIds.delete(c.dataset.id)});updateAcBulkCount()"></th>':''}
-    <th style="width:130px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th><th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
+    <th style="width:130px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th>${acMoq?'<th class="sc-moq-th" style="width:1%">MOQ</th>':''}<th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
   </tr></thead><tbody>`;
   const eanGroups={};
   display.forEach(r=>{
@@ -2979,6 +2986,7 @@ function renderAllCatalog(){
         <td class="sc-pn-td" style="max-width:200px"><div class="sc-pn" title="${esc(r.product_name||'')}">${esc(r.product_name||'—')}</div>${scPxCell(r)}</td>
         <td style="font-size:11.5px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.category||'').trim())}">${esc((r.category||'').trim()||'—')}</td>
         <td style="font-size:11.5px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.supplier_name||'—')}</td>
+        ${acMoq?scMoqCell(r):''}
         <td>${scCostCell(r,cost,priceIndicator)}</td>
         <td>
           <select class="sc-status-sel ${statusCls}" id="ac_status_${rid}" onchange="updateStatus('${rid}',this.value)">
@@ -3918,9 +3926,18 @@ function scEanClick(e,el){
 }
 /* MOQ / lead time from the supplier's file, shown under the EAN on the row of the price tags */
 function scMetaTags(r){
-  const m=String(r.moq??'').trim(),l=String(r.lead_time??'').trim();
-  if(!m&&!l)return'';
-  return `<div class="sc-meta">${m?`<span class="sc-meta-t moq" title="Minimum order (from the supplier's file): ${esc(m)}">MOQ: ${esc(m)}</span>`:''}${l?`<span class="sc-meta-t lead" title="Lead time (from the supplier's file): ${esc(l)}">Lead: ${esc(l)}</span>`:''}</div>`;
+  const l=String(r.lead_time??'').trim();
+  if(!l)return'';
+  return `<div class="sc-meta"><span class="sc-meta-t lead" title="Lead time (from the supplier's file): ${esc(l)}">Lead: ${esc(l)}</span></div>`;
+}
+/* MOQ column (before Cost): only when the lines shown have MOQ values; sized to the longest value */
+function scMoqColW(rows){
+  let n=0;rows.forEach(r=>{const t=String(r.moq??'').trim();if(t.length>n)n=t.length;});
+  return n?Math.min(130,Math.max(54,n*7.5+24)):0;
+}
+function scMoqCell(r){
+  const t=String(r.moq??'').trim();
+  return t?`<td class="sc-moq-td" title="Minimum order (from the supplier's file): ${esc(t)}">${esc(t)}</td>`:`<td class="sc-moq-td none">—</td>`;
 }
 function scEanHtml(ean){
   ean=String(ean||'');
