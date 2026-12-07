@@ -1,0 +1,640 @@
+<style>
+/* ── RETURNS TRACKER (all classes prefixed rt-) ── */
+#rtPage { font-family: 'Inter', system-ui, sans-serif; color: #0f172a; padding: 0 4px; font-size: 13px; display: flex; flex-direction: column; height: calc(100vh - 64px - 30px); overflow: hidden; }
+#rtPage > .rt-head, #rtPage > .rt-cards, #rtPage > .rt-tools { flex-shrink: 0; }
+#rtPage *, #rtPage *::before, #rtPage *::after { box-sizing: border-box; }
+.rt-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.rt-title { font-size: 16px; font-weight: 800; letter-spacing: -.2px; }
+.rt-sub { font-size: 11.5px; color: #94a3b8; }
+.rt-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 10px; border: 1.5px solid #e2e8f0; background: #fff; color: #334155; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.rt-btn svg { width: 14px; height: 14px; }
+.rt-btn:hover { border-color: #cbd5e1; }
+.rt-btn.dark { background: #0f172a; border-color: #0f172a; color: #fff; }
+.rt-btn.dark:hover { background: #1e293b; }
+.rt-btn.green { background: #22c55e; border-color: #22c55e; color: #052e16; }
+.rt-btn.green:hover { background: #4ade80; }
+.rt-btn:disabled { opacity: .5; cursor: default; }
+
+.rt-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.rt-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; padding: 11px 13px; min-width: 0; text-align: left; font: inherit; color: inherit; }
+button.rt-card { cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+button.rt-card:hover { border-color: #cbd5e1; box-shadow: 0 2px 8px rgba(15,23,42,.05); }
+.rt-card.on { border-color: #0f172a; box-shadow: 0 0 0 1px #0f172a; }
+.rt-card.amber { background: #fffbeb; border-color: #fde68a; }
+.rt-card.amber.on { border-color: #b45309; box-shadow: 0 0 0 1px #b45309; }
+.rt-cl { font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .4px; }
+.rt-card.amber .rt-cl, .rt-card.amber .rt-cv { color: #b45309; }
+.rt-cv { font-size: 24px; font-weight: 800; margin-top: 2px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.rt-cs { font-size: 11.5px; color: #64748b; margin-top: 5px; }
+.rt-cs b { color: #0f172a; }
+.rt-bar { display: flex; gap: 2px; height: 5px; border-radius: 3px; overflow: hidden; background: #eef2f6; margin-top: 8px; }
+.rt-bar span { display: block; height: 100%; }
+.rt-acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+
+.rt-filt { position: relative; margin-left: auto; }
+.rt-filt-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px; border: 1.5px solid #e2e8f0; border-radius: 9px; background: #fff; font: inherit; font-size: 12px; font-weight: 700; color: #334155; cursor: pointer; white-space: nowrap; }
+.rt-filt-btn:hover { border-color: #cbd5e1; }
+.rt-filt.open .rt-filt-btn { border-color: #0f172a; }
+.rt-filt.active .rt-filt-btn { border-color: #3b82f6; color: #1d4ed8; background: #f5f9ff; box-shadow: 0 0 0 3px rgba(59,130,246,.18), 0 0 14px rgba(59,130,246,.28); animation: rtglow 2.4s ease-in-out infinite; }
+.rt-filt.active .rt-filt-btn > svg { color: #2563eb; }
+@keyframes rtglow { 0%, 100% { box-shadow: 0 0 0 3px rgba(59,130,246,.16), 0 0 10px rgba(59,130,246,.22); } 50% { box-shadow: 0 0 0 4px rgba(59,130,246,.22), 0 0 18px rgba(59,130,246,.38); } }
+@media (prefers-reduced-motion: reduce) { .rt-filt.active .rt-filt-btn { animation: none; } }
+.rt-filt-btn > svg { width: 14px; height: 14px; color: #64748b; }
+.rt-filt-btn .chev { width: 12px; height: 12px; color: #94a3b8; transition: transform .18s; }
+.rt-filt.open .rt-filt-btn .chev { transform: rotate(180deg); }
+.rt-filt-btn .tags { display: inline-flex; gap: 4px; }
+.rt-filt-btn .tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; }
+.rt-filt-btn .tag.s { background: #f5f3ff; color: #6d28d9; }
+.rt-filt-btn .tag.more { background: #f1f5f9; color: #475569; }
+.rt-filt-pop { display: none; position: fixed; z-index: 1200; width: 320px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 14px 36px rgba(15,23,42,.16); overflow: hidden; flex-direction: column; font-family: 'Inter', system-ui, sans-serif; }
+.rt-filt.open .rt-filt-pop { display: flex; }
+.rt-fscroll { overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; scrollbar-width: none; -ms-overflow-style: none; }
+.rt-fscroll::-webkit-scrollbar { display: none; }
+.rt-ffoot { flex-shrink: 0; }
+.rt-fsec { padding: 12px 14px; }
+.rt-fsec + .rt-fsec { border-top: 1px solid #f1f5f9; }
+.rt-fhd { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 9px; }
+.rt-fhd svg { width: 13px; height: 13px; color: #94a3b8; }
+.rt-fhd .r { margin-left: auto; font-weight: 600; text-transform: none; letter-spacing: 0; color: #94a3b8; font-size: 11px; }
+.rt-ftiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.rt-ftile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 1.5px solid #e2e8f0; border-radius: 10px; background: #fff; font: inherit; cursor: pointer; }
+.rt-ftile:hover { border-color: #cbd5e1; }
+.rt-ftile .t { font-size: 12px; font-weight: 700; color: #334155; display: inline-flex; align-items: center; gap: 5px; }
+.rt-ftile .t i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.rt-ftile .n { font-size: 11px; color: #94a3b8; font-weight: 600; }
+.rt-ftile.on { border-color: #0f172a; background: #0f172a; }
+.rt-ftile.on .t { color: #fff; } .rt-ftile.on .n { color: rgba(255,255,255,.6); }
+.rt-fconds { display: flex; flex-direction: column; gap: 2px; }
+.rt-fcond { display: flex; align-items: center; gap: 9px; width: 100%; padding: 5px 6px; border: none; background: none; border-radius: 8px; font: inherit; cursor: pointer; text-align: left; }
+.rt-fcond:hover { background: #f8fafc; }
+.rt-fcond .cb { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid #cbd5e1; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.rt-fcond .cb svg { width: 10px; height: 10px; color: #fff; display: none; }
+.rt-fcond.on .cb { background: #2563eb; border-color: #2563eb; }
+.rt-fcond.on .cb svg { display: block; }
+.rt-fcond .cnt { margin-left: auto; font-size: 12.5px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+.rt-fcond .cnt.z { color: #cbd5e1; }
+.rt-ffoot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #f8fafc; border-top: 1px solid #f1f5f9; }
+.rt-ffoot .clr { border: none; background: none; font: inherit; font-size: 12px; font-weight: 700; color: #2563eb; cursor: pointer; padding: 4px 2px; }
+.rt-ffoot .clr:disabled { color: #cbd5e1; cursor: default; }
+.rt-ffoot .res { font-size: 11.5px; color: #64748b; }
+.rt-cond-body button { border: none; background: none; font: inherit; padding: 0; cursor: pointer; }
+
+.rt-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; line-height: 1.4; }
+.rt-pill svg { width: 12px; height: 12px; }
+.rt-pill .n { opacity: .7; font-weight: 600; }
+.p-del { background: #dcfce7; color: #15803d; } .p-tr { background: #fef3c7; color: #b45309; }
+.p-yes { background: #dcfce7; color: #15803d; } .p-part { background: #fef3c7; color: #b45309; } .p-not { background: #fee2e2; color: #b91c1c; }
+.p-sell { background: #dcfce7; color: #15803d; } .p-dmc { background: #ffedd5; color: #c2410c; } .p-dmt { background: #ede9fe; color: #6d28d9; }
+.p-miss { background: #fee2e2; color: #b91c1c; } .p-wrong { background: #fce7f3; color: #be185d; } .p-empty { background: #1e293b; color: #fff; }
+.p-restock { background: #dcfce7; color: #15803d; } .p-safet { background: #fee2e2; color: #b91c1c; } .p-claim { background: #ede9fe; color: #6d28d9; }
+.p-done { background: #0f766e; color: #fff; }
+.p-off { background: #f1f5f9; color: #94a3b8; }
+
+.rt-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.rt-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1.5px solid #e2e8f0; background: #fff; color: #475569; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.rt-chip .n { font-weight: 600; color: #94a3b8; }
+.rt-chip:hover { border-color: #cbd5e1; }
+.rt-chip.on { background: #0f172a; border-color: #0f172a; color: #fff; }
+.rt-chip.on .n { color: rgba(255,255,255,.6); }
+.rt-sel { height: 30px; border: 1.5px solid #e2e8f0; border-radius: 9px; padding: 0 8px; font: inherit; font-size: 12px; font-weight: 600; color: #334155; background: #fff; }
+.rt-search { position: relative; width: 250px; max-width: 100%; }
+.rt-search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: #94a3b8; }
+.rt-search input { width: 100%; height: 32px; border: 1.5px solid #e2e8f0; border-radius: 9px; padding: 0 10px 0 31px; font: inherit; font-size: 12.5px; outline: none; }
+.rt-search input:focus { border-color: #93c5fd; }
+
+.rt-tablewrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; overflow: auto; flex: 1; min-height: 0; }
+.rt-table { width: 100%; border-collapse: collapse; min-width: 980px; }
+.rt-table th { position: sticky; top: 0; z-index: 1; background: #f8fafc; font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .4px; text-align: left; padding: 9px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
+.rt-table th.wh, .rt-table td.wh { background: #f6fbf4; }
+.rt-table th.wh { background: #eef7ea; color: #3f6212; }
+.rt-table td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+.rt-table tr.row { cursor: pointer; }
+.rt-table tr.row:hover td { background: #f8fafc; }
+.rt-table tr.row:hover td.wh { background: #eef7ea; }
+.rt-table tr.row.sel td { background: #eff6ff; }
+.rt-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+.rt-muted { color: #94a3b8; font-size: 11px; }
+.rt-item { max-width: 290px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-type { font-size: 11px; font-weight: 600; }
+.rt-type.c { color: #2563eb; } .rt-type.s { color: #7c3aed; }
+.rt-pick { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1.5px dashed #cbd5e1; background: #fff; color: #94a3b8; cursor: pointer; white-space: nowrap; }
+.rt-pick svg { width: 11px; height: 11px; }
+.rt-pick:hover { border-color: #94a3b8; color: #475569; }
+button.rt-pill { border: none; cursor: pointer; font-family: inherit; }
+button.rt-pill:hover { filter: brightness(.96); }
+.rt-locked { font-size: 11px; color: #cbd5e1; }
+.rt-noteic { display: inline-flex; vertical-align: -2px; color: #94a3b8; margin-left: 4px; }
+.rt-noteic svg { width: 13px; height: 13px; }
+.rt-more { display: flex; justify-content: center; padding: 12px; }
+.rt-empty { padding: 50px 20px; text-align: center; color: #94a3b8; }
+.rt-empty b { display: block; color: #334155; font-size: 14px; margin-bottom: 4px; }
+
+/* option menu */
+.rt-menu { font-family: 'Inter', system-ui, sans-serif; position: fixed; z-index: 1300; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 12px 32px rgba(15,23,42,.16); padding: 5px; min-width: 190px; display: none; }
+.rt-menu.open { display: block; }
+.rt-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: none; background: none; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12.5px; text-align: left; color: #0f172a; }
+.rt-menu button:hover { background: #f8fafc; }
+.rt-menu .tick { margin-left: auto; color: #2563eb; width: 14px; height: 14px; }
+.rt-menu hr { border: none; border-top: 1px solid #f1f5f9; margin: 4px 0; }
+.rt-menu .clear { color: #94a3b8; }
+
+/* check panel */
+.rt-ov { position: fixed; inset: 0; background: rgba(15,23,42,.28); z-index: 1250; opacity: 0; pointer-events: none; transition: opacity .18s; }
+.rt-ov.open { opacity: 1; pointer-events: all; }
+.rt-panel { position: fixed; top: 0; right: 0; bottom: 0; width: 420px; max-width: 100%; background: #fff; z-index: 1260; box-shadow: -12px 0 40px rgba(15,23,42,.18); transform: translateX(105%); transition: transform .22s ease; display: flex; flex-direction: column; font-family: 'Inter', system-ui, sans-serif; color: #0f172a; }
+.rt-panel.open { transform: none; }
+.rt-ph { padding: 16px 18px 12px; border-bottom: 1px solid #f1f5f9; display: flex; gap: 10px; align-items: flex-start; }
+.rt-ph .x { margin-left: auto; width: 30px; height: 30px; border: none; border-radius: 9px; background: #f1f5f9; color: #64748b; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.rt-pb { padding: 14px 18px; overflow-y: auto; flex: 1; }
+.rt-facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 12px; margin-bottom: 14px; background: #f8fafc; border-radius: 11px; padding: 10px 12px; }
+.rt-facts dt { color: #94a3b8; font-weight: 600; }
+.rt-facts dd { margin: 0; color: #0f172a; word-break: break-word; }
+.rt-fl { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .4px; margin: 14px 0 7px; }
+.rt-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rt-opt { font: inherit; font-size: 12.5px; font-weight: 600; padding: 7px 12px; border-radius: 10px; border: 1.5px solid #e2e8f0; background: #fff; color: #334155; cursor: pointer; }
+.rt-opt:hover { border-color: #cbd5e1; }
+.rt-opt.on { background: #0f172a; border-color: #0f172a; color: #fff; }
+.rt-opt:disabled { opacity: .4; cursor: not-allowed; }
+.rt-ta { width: 100%; min-height: 76px; border: 1.5px solid #e2e8f0; border-radius: 10px; padding: 9px 11px; font: inherit; font-size: 13px; resize: vertical; outline: none; }
+.rt-ta:focus { border-color: #93c5fd; }
+.rt-actbox { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 10px 12px; border-radius: 11px; background: #f8fafc; font-size: 12px; color: #64748b; }
+.rt-pf { padding: 12px 18px; border-top: 1px solid #f1f5f9; display: flex; gap: 8px; align-items: center; }
+.rt-hint { font-size: 11.5px; color: #94a3b8; margin-top: 6px; }
+.rt-lockmsg { background: #fffbeb; color: #b45309; border-radius: 10px; padding: 9px 11px; font-size: 12px; margin-top: 4px; }
+
+.rt-toast { font-family: 'Inter', system-ui, sans-serif; position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 11px; font-size: 13px; font-weight: 600; z-index: 1400; opacity: 0; transition: all .2s; pointer-events: none; max-width: 90vw; }
+.rt-toast.show { opacity: 1; transform: translateX(-50%); }
+.rt-toast.err { background: #b91c1c; }
+.rt-uploading { display: none; align-items: center; gap: 8px; font-size: 12px; color: #2563eb; font-weight: 600; }
+.rt-uploading.on { display: inline-flex; }
+.rt-spin { width: 14px; height: 14px; border: 2px solid #bfdbfe; border-top-color: #2563eb; border-radius: 50%; animation: rtspin .7s linear infinite; }
+@keyframes rtspin { to { transform: rotate(360deg); } }
+
+@media (max-width: 640px) { #rtPage { height: auto; overflow: visible; } .rt-tablewrap { max-height: 70vh; } }
+@media (max-width: 900px) { .rt-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rt-filt { margin-left: 0; } .rt-search { width: 100%; } }
+</style>
+
+<div id="rtPage">
+  <div class="rt-head">
+    <div>
+      <div class="rt-sub" id="rtLastUpload">Loading…</div>
+    </div>
+    <span class="rt-uploading" id="rtUploading"><i class="rt-spin"></i><span id="rtUploadingTxt">Reading file…</span></span>
+    <button class="rt-btn dark" style="margin-left:auto" onclick="document.getElementById('rtFile').click()" title="Amazon returns report (.tsv / .txt) and/or Amazon Shipping report (.xlsx / .csv)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      Upload reports
+    </button>
+    <input type="file" id="rtFile" multiple accept=".tsv,.txt,.csv,.xlsx,.xls" style="display:none" onchange="window.rtUpload(this.files); this.value='';">
+  </div>
+
+  <div class="rt-cards" id="rtCards"></div>
+
+  <div class="rt-tools">
+    <div id="rtChips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+    <div class="rt-filt" id="rtFilt"></div>
+    <div class="rt-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16" y2="16"/></svg>
+      <input id="rtSearch" placeholder="Order ID, tracking, SKU, ASIN, product…" oninput="window.rtSearchInput(this.value)">
+    </div>
+  </div>
+
+  <div class="rt-tablewrap" id="rtTableWrap"><div class="rt-empty">Loading returns…</div></div>
+</div>
+
+<div class="rt-menu" id="rtMenu"></div>
+<div class="rt-ov" id="rtOv" onclick="window.rtClosePanel()"></div>
+<aside class="rt-panel" id="rtPanel" aria-label="Check return"></aside>
+<div class="rt-toast" id="rtToast"></div>
+
+<script>
+(function () {
+  const sb = window.sb;
+  const RECEIVED = ['Yes', 'Partial', 'Not received'];
+  const CONDITIONS = ['Sellable', 'Damaged - customer', 'Damaged - in transit', 'Missing items', 'Wrong item', 'Empty box'];
+  const CUST = 'Amazon customer return', SHIP = 'Amazon Shipping return';
+  const PAGE = 100;
+  const PILL = {
+    received: { 'Yes': 'p-yes', 'Partial': 'p-part', 'Not received': 'p-not' },
+    condition: { 'Sellable': 'p-sell', 'Damaged - customer': 'p-dmc', 'Damaged - in transit': 'p-dmt', 'Missing items': 'p-miss', 'Wrong item': 'p-wrong', 'Empty box': 'p-empty' },
+    action: { 'Restock': 'p-restock', 'SAFE-T': 'p-safet', 'Shipping claim': 'p-claim' },
+  };
+  const SVG = (d, w) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w || 2.2}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const IC = {
+    chev: SVG('<polyline points="6 9 12 15 18 9"/>', 2.5),
+    check: SVG('<polyline points="20 6 9 17 4 12"/>', 3),
+    note: SVG('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
+    x: SVG('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 2.5),
+    restock: SVG('<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>'),
+    shield: SVG('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'),
+    claim: SVG('<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>'),
+  };
+  const ACT_IC = { 'Restock': IC.restock, 'SAFE-T': IC.shield, 'Shipping claim': IC.claim };
+
+  let filtOpen = false; const condF = new Set();
+  function placeFilt() {
+    const el = document.getElementById('rtFilt'); if (!el || !filtOpen) return;
+    const b = el.querySelector('.rt-filt-btn'), pop = el.querySelector('.rt-filt-pop'); if (!b || !pop) return;
+    const r = b.getBoundingClientRect(), w = Math.min(320, window.innerWidth - 16);
+    pop.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + 'px';
+    pop.style.top = (r.bottom + 6) + 'px';
+    pop.style.maxHeight = Math.max(220, window.innerHeight - r.bottom - 18) + 'px';
+  }
+  window.rtToggleFilt = (force) => { filtOpen = typeof force === 'boolean' ? force : !filtOpen; const el = document.getElementById('rtFilt'); if (el) { el.classList.toggle('open', filtOpen); const b = el.querySelector('.rt-filt-btn'); if (b) b.setAttribute('aria-expanded', filtOpen); } placeFilt(); };
+  window.addEventListener('resize', placeFilt);
+  let rows = [], view = 'all', typeF = '', q = '', shown = PAGE, openId = null, lastUpload = null;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtD = d => d ? new Date(d + (String(d).length === 10 ? 'T00:00:00' : '')).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const fmtShort = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
+  const me = () => { const u = window.currentUser || {}; return [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email || 'Someone'; };
+
+  /* Action — same rule as the sheet's formula */
+  function actionOf(r) {
+    if (!r.condition) {
+      if (r.received === 'Not received') return r.return_type === SHIP ? 'Shipping claim' : 'SAFE-T';
+      return '';
+    }
+    if (r.condition === 'Sellable') return 'Restock';
+    if (r.condition === 'Damaged - in transit') return 'Shipping claim';
+    return 'SAFE-T';
+  }
+  const isChecked = r => !!r.received;
+  const toCheck = r => r.status === 'Delivered' && !r.received;
+  const actionOpen = r => !!actionOf(r) && r.warehouse_action !== 'Completed';
+
+  function toast(msg, err) {
+    const t = document.getElementById('rtToast'); if (!t) return;
+    t.textContent = msg; t.className = 'rt-toast show' + (err ? ' err' : '');
+    clearTimeout(toast._t); toast._t = setTimeout(() => { t.className = 'rt-toast' + (err ? ' err' : ''); }, err ? 5200 : 3200);
+  }
+
+  /* ── LOAD ── */
+  async function load() {
+    let all = [], from = 0;
+    for (;;) {
+      const { data, error } = await sb.from('returns_tracker').select('*').order('delivered_back', { ascending: false, nullsFirst: false }).order('request_date', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).range(from, from + 999);
+      if (error) { document.getElementById('rtTableWrap').innerHTML = `<div class="rt-empty"><b>Couldn't load returns</b>${esc(error.message)}</div>`; return; }
+      all = all.concat(data || []); if (!data || data.length < 1000) break; from += 1000;
+    }
+    const key = r => (r.delivered_back || '0000-00-00') + '|' + (r.request_date || '0000-00-00') + '|' + String(r.id).padStart(10, '0');
+    rows = all.sort((a, b) => key(b).localeCompare(key(a)));
+    const { data: up } = await sb.from('returns_tracker_uploads').select('file_kind,uploaded_by,uploaded_at').order('uploaded_at', { ascending: false }).limit(1);
+    lastUpload = up && up[0];
+    render();
+  }
+
+  /* ── RENDER ── */
+  function counts() {
+    const c = { all: rows.length, del: 0, tr: 0, check: 0, checked: 0, yes: 0, part: 0, not: 0, cond: {}, act: { 'Restock': 0, 'SAFE-T': 0, 'Shipping claim': 0 }, open: 0 };
+    CONDITIONS.forEach(k => c.cond[k] = 0);
+    rows.forEach(r => {
+      if (r.status === 'Delivered') c.del++; else c.tr++;
+      if (toCheck(r)) c.check++;
+      if (r.received) { c.checked++; if (r.received === 'Yes') c.yes++; else if (r.received === 'Partial') c.part++; else c.not++; }
+      if (r.condition) c.cond[r.condition]++;
+      const a = actionOf(r); if (a) c.act[a]++;
+      if (actionOpen(r)) c.open++;
+    });
+    return c;
+  }
+  function render() {
+    const c = counts();
+    const lu = document.getElementById('rtLastUpload');
+    if (lu) lu.textContent = lastUpload ? `Last upload ${new Date(lastUpload.uploaded_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} by ${lastUpload.uploaded_by || '—'}` : 'No reports uploaded yet';
+    const pct = c.checked ? Math.round((c.yes + c.part) / c.checked * 100) : null;
+    document.getElementById('rtCards').innerHTML = `
+      <button class="rt-card${view === 'all' ? ' on' : ''}" onclick="window.rtView('all')">
+        <div class="rt-cl">Returns logged</div><div class="rt-cv">${c.all}</div>
+        <div class="rt-bar"><span style="flex:${c.del || 0};background:#22c55e"></span><span style="flex:${c.tr || 0};background:#f59e0b"></span></div>
+        <div class="rt-cs"><b>${c.del}</b> delivered back · <b>${c.tr}</b> in transit</div>
+      </button>
+      <button class="rt-card amber${view === 'check' ? ' on' : ''}" onclick="window.rtView('check')">
+        <div class="rt-cl">Delivered, not yet checked</div><div class="rt-cv">${c.check}</div>
+        <div class="rt-cs" style="color:#b45309">${c.check ? 'Waiting for the warehouse — tap to work through them' : 'All caught up'}</div>
+      </button>
+      <button class="rt-card${view === 'checked' ? ' on' : ''}" onclick="window.rtView('checked')">
+        <div class="rt-cl">Checked</div><div class="rt-cv">${c.checked}${pct != null ? `<span style="font-size:13px;font-weight:700;color:#15803d;margin-left:8px">${pct}% received</span>` : ''}</div>
+        <div class="rt-cs"><b>${c.yes}</b> in full · <b>${c.part}</b> partial · <b>${c.not}</b> not received</div>
+      </button>
+      <button class="rt-card${view === 'open' ? ' on' : ''}" onclick="window.rtView('open')">
+        <div class="rt-cl">Action for digital team</div>
+        <div class="rt-acts">${Object.keys(c.act).map(k => `<span class="rt-pill ${PILL.action[k]}">${ACT_IC[k]}${k} <span class="n">${c.act[k]}</span></span>`).join('')}</div>
+        <div class="rt-cs"><b>${c.open}</b> not yet marked completed</div>
+      </button>`;
+    renderFilt();
+    const chips = [['all', 'All', c.all], ['check', 'To check', c.check], ['transit', 'In transit', c.tr], ['checked', 'Checked', c.checked], ['open', 'Actions open', c.open]];
+    document.getElementById('rtChips').innerHTML = chips.map(([k, l, n]) => `<button class="rt-chip${view === k ? ' on' : ''}" onclick="window.rtView('${k}')">${l} <span class="n">${n}</span></button>`).join('');
+    renderTable();
+  }
+  function renderFilt() {
+    const el = document.getElementById('rtFilt'); if (!el) return;
+    const nType = { '': rows.length, [CUST]: rows.filter(r => r.return_type === CUST).length, [SHIP]: rows.filter(r => r.return_type === SHIP).length };
+    const inType = rows.filter(r => !typeF || r.return_type === typeF);
+    const nCond = {}; CONDITIONS.forEach(k => nCond[k] = inType.filter(r => r.condition === k).length);
+    const recorded = CONDITIONS.reduce((t, k) => t + nCond[k], 0);
+    const tags = [];
+    if (typeF) tags.push(`<span class="tag${typeF === SHIP ? ' s' : ''}">${typeF === SHIP ? 'Shipping' : 'Customer'}</span>`);
+    const cl = CONDITIONS.filter(k => condF.has(k));
+    if (cl.length) tags.push(`<span class="tag more">${cl.length === 1 ? esc(cl[0]) : cl.length + ' conditions'}</span>`);
+    const active = !!(typeF || condF.size);
+    const tiles = [['', 'All', ''], [CUST, 'Customer', '#2563eb'], [SHIP, 'Shipping', '#7c3aed']];
+    el.classList.toggle('open', filtOpen); el.classList.toggle('active', active);
+    el.innerHTML = `<button class="rt-filt-btn" onclick="window.rtToggleFilt()" aria-expanded="${filtOpen}">
+        ${SVG('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>')}Type &amp; condition${IC.chev.replace('<svg ', '<svg class="chev" ')}</button>
+      <div class="rt-filt-pop" role="dialog" aria-label="Filter by return type and condition"><div class="rt-fscroll">
+        <div class="rt-fsec"><div class="rt-fhd">${SVG('<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>')}Return type</div>
+          <div class="rt-ftiles">${tiles.map(([v, l, col]) => `<button class="rt-ftile${typeF === v ? ' on' : ''}" onclick="window.rtSetType('${v}')"><span class="t">${col ? `<i style="background:${col}"></i>` : ''}${l}</span><span class="n">${nType[v]}</span></button>`).join('')}</div></div>
+        <div class="rt-fsec"><div class="rt-fhd">${SVG('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>')}Condition<span class="r">${recorded} recorded</span></div>
+          <div class="rt-fconds">${CONDITIONS.map(k => `<button class="rt-fcond${condF.has(k) ? ' on' : ''}" onclick="window.rtToggleCondF('${k}')"><span class="cb">${IC.check}</span><span class="rt-pill ${PILL.condition[k]}">${esc(k)}</span><span class="cnt${nCond[k] ? '' : ' z'}">${nCond[k]}</span></button>`).join('')}</div></div></div>
+        <div class="rt-ffoot"><button class="clr" onclick="window.rtClearFilt()" ${active ? '' : 'disabled'}>Clear</button><span class="res" style="margin-left:auto">${filtered().length} matching</span>
+          <button class="rt-btn dark" style="height:30px;padding:0 12px" onclick="window.rtToggleFilt(false)">Done</button></div>
+      </div>`;
+    placeFilt();
+  }
+  function filtered() {
+    const t = q.trim().toLowerCase();
+    return rows.filter(r => {
+      if (typeF && r.return_type !== typeF) return false;
+      if (condF.size && !condF.has(r.condition)) return false;
+      if (view === 'check' && !toCheck(r)) return false;
+      if (view === 'transit' && r.status !== 'In transit') return false;
+      if (view === 'checked' && !isChecked(r)) return false;
+      if (view === 'open' && !actionOpen(r)) return false;
+      if (t) {
+        const hay = [r.order_id, r.tracking_id, r.sku, r.asin, r.item_name, r.condition, r.received, r.warehouse_notes, r.return_notes].join(' ').toLowerCase();
+        if (!hay.includes(t)) return false;
+      }
+      return true;
+    });
+  }
+  const pick = (field, id, label) => `<button class="rt-pick" onclick="event.stopPropagation();window.rtMenu(event,'${field}',${id})">${label}${IC.chev}</button>`;
+  function cellReceived(r) {
+    if (r.status !== 'Delivered' && !r.received) return `<span class="rt-locked" title="Can be checked once it's delivered back">Not arrived</span>`;
+    return r.received ? `<button class="rt-pill ${PILL.received[r.received]}" onclick="event.stopPropagation();window.rtMenu(event,'received',${r.id})">${esc(r.received)}</button>` : pick('received', r.id, 'Pick');
+  }
+  function cellCondition(r) {
+    if (r.status !== 'Delivered' && !r.condition) return `<span class="rt-locked">—</span>`;
+    if (r.received === 'Not received' && !r.condition) return `<span class="rt-locked">—</span>`;
+    return r.condition ? `<button class="rt-pill ${PILL.condition[r.condition]}" onclick="event.stopPropagation();window.rtMenu(event,'condition',${r.id})">${esc(r.condition)}</button>` : pick('condition', r.id, 'Pick');
+  }
+  function cellAction(r) { const a = actionOf(r); return a ? `<span class="rt-pill ${PILL.action[a]}">${ACT_IC[a]}${a}</span>` : `<span class="rt-locked">—</span>`; }
+  function cellDone(r) {
+    if (r.warehouse_action === 'Completed') return `<button class="rt-pill p-done" onclick="event.stopPropagation();window.rtMenu(event,'warehouse_action',${r.id})">${IC.check}Completed</button>`;
+    if (!actionOf(r)) return `<span class="rt-locked">—</span>`;
+    return pick('warehouse_action', r.id, 'Mark');
+  }
+  function renderTable() {
+    const list = filtered();
+    const wrap = document.getElementById('rtTableWrap');
+    if (!rows.length) { wrap.innerHTML = `<div class="rt-empty"><b>No returns yet</b>Upload the Amazon returns report and the Amazon Shipping report to fill the tracker.</div>`; return; }
+    if (!list.length) { wrap.innerHTML = `<div class="rt-empty"><b>Nothing here</b>No returns match this view.</div>`; return; }
+    const part = list.slice(0, shown);
+    wrap.innerHTML = `<table class="rt-table"><thead><tr>
+        <th>Order / tracking</th><th>Item</th><th>Qty</th><th>Status</th>
+        <th class="wh">Received?</th><th class="wh">Condition</th><th class="wh">Action</th><th class="wh">Warehouse action</th></tr></thead><tbody>
+      ${part.map(r => `<tr class="row${openId === r.id ? ' sel' : ''}" onclick="window.rtOpen(${r.id})">
+        <td><div class="rt-mono">${esc(r.order_id)}</div><div class="rt-mono rt-muted">${r.tracking_id ? esc(r.tracking_id) : 'No tracking yet'}</div></td>
+        <td><div class="rt-item" title="${esc(r.item_name || '')}">${r.item_name ? esc(r.item_name) : '<span class="rt-muted">No product details</span>'}</div>
+          <div><span class="rt-type ${r.return_type === SHIP ? 's' : 'c'}">${r.return_type === SHIP ? 'Shipping return' : 'Customer return'}</span>${r.sku ? `<span class="rt-muted"> · ${esc(r.sku)}</span>` : ''}${r.warehouse_notes ? `<span class="rt-noteic" title="${esc(r.warehouse_notes)}">${IC.note}</span>` : ''}</div></td>
+        <td style="font-weight:700">${r.qty_expected ?? '—'}</td>
+        <td><span class="rt-pill ${r.status === 'Delivered' ? 'p-del' : 'p-tr'}">${r.status}</span>${r.delivered_back ? `<div class="rt-muted" style="margin-top:2px">${fmtShort(r.delivered_back)}</div>` : ''}</td>
+        <td class="wh">${cellReceived(r)}</td><td class="wh">${cellCondition(r)}</td><td class="wh">${cellAction(r)}</td><td class="wh">${cellDone(r)}</td>
+      </tr>`).join('')}</tbody></table>
+      ${list.length > shown ? `<div class="rt-more"><button class="rt-btn" onclick="window.rtMore()">Show ${Math.min(PAGE, list.length - shown)} more · ${list.length - shown} left</button></div>` : ''}`;
+  }
+
+  /* ── INLINE MENU ── */
+  window.rtMenu = function (ev, field, id) {
+    const r = rows.find(x => x.id === id); if (!r) return;
+    const m = document.getElementById('rtMenu');
+    let opts = field === 'received' ? RECEIVED : field === 'condition' ? CONDITIONS : ['Completed'];
+    m.innerHTML = opts.map(o => `<button onclick="window.rtSet(${id},'${field}','${o}')"><span class="rt-pill ${(PILL[field] || {})[o] || 'p-done'}">${esc(o)}</span>${r[field] === o ? `<span class="tick">${IC.check}</span>` : ''}</button>`).join('') +
+      (r[field] ? `<hr><button class="clear" onclick="window.rtSet(${id},'${field}',null)">Clear</button>` : '');
+    const b = ev.currentTarget.getBoundingClientRect();
+    m.classList.add('open');
+    const mw = m.offsetWidth, mh = m.offsetHeight;
+    m.style.left = Math.max(8, Math.min(b.left, window.innerWidth - mw - 8)) + 'px';
+    m.style.top = (b.bottom + mh + 8 > window.innerHeight ? b.top - mh - 6 : b.bottom + 6) + 'px';
+  };
+  document.addEventListener('click', e => { const fe = document.getElementById('rtFilt'); if (filtOpen && fe && !fe.contains(e.target)) window.rtToggleFilt(false); }, true);
+  document.addEventListener('click', e => { const m = document.getElementById('rtMenu'); if (m && !m.contains(e.target)) m.classList.remove('open'); }, true);
+
+  async function save(id, patch) {
+    const r = rows.find(x => x.id === id); if (!r) return false;
+    const before = { received: r.received, condition: r.condition, warehouse_notes: r.warehouse_notes, warehouse_action: r.warehouse_action, checked_by: r.checked_by, checked_at: r.checked_at };
+    const full = { ...patch, checked_by: me(), checked_at: new Date().toISOString() };
+    if (!actionOf({ ...r, ...full })) full.warehouse_action = null;   // nothing to complete
+    Object.assign(r, full); render(); if (openId === id) renderPanel();
+    const { error } = await sb.from('returns_tracker').update(full).eq('id', id);
+    if (error) { Object.assign(r, before); render(); if (openId === id) renderPanel(); toast("Couldn't save — " + error.message, true); return false; }
+    return true;
+  }
+  window.rtSet = function (id, field, val) {
+    document.getElementById('rtMenu').classList.remove('open');
+    const patch = { [field]: val };
+    if (field === 'received' && val === 'Not received') patch.condition = null;
+    save(id, patch);
+  };
+
+  /* ── CHECK PANEL ── */
+  let draft = null;
+  window.rtOpen = function (id) {
+    openId = id; const r = rows.find(x => x.id === id); if (!r) return;
+    draft = { received: r.received, condition: r.condition, warehouse_notes: r.warehouse_notes || '', warehouse_action: r.warehouse_action };
+    renderPanel(); renderTable();
+    document.getElementById('rtOv').classList.add('open'); document.getElementById('rtPanel').classList.add('open');
+  };
+  window.rtClosePanel = function () {
+    openId = null; draft = null;
+    document.getElementById('rtOv').classList.remove('open'); document.getElementById('rtPanel').classList.remove('open');
+    renderTable();
+  };
+  function renderPanel() {
+    const r = rows.find(x => x.id === openId); if (!r || !draft) return;
+    const arrived = r.status === 'Delivered' || !!r.received;
+    const act = actionOf({ ...r, ...draft });
+    const facts = [
+      ['Order ID', `<span class="rt-mono">${esc(r.order_id)}</span>`],
+      ['Tracking', r.tracking_id ? `<span class="rt-mono">${esc(r.tracking_id)}</span>` : '<span class="rt-muted">No tracking yet</span>'],
+      ['Type', esc(r.return_type)],
+      ['Status', `<span class="rt-pill ${r.status === 'Delivered' ? 'p-del' : 'p-tr'}">${r.status}</span>${r.delivered_back ? ` <span class="rt-muted">${fmtD(r.delivered_back)}</span>` : ''}`],
+      ['SKU', r.sku ? esc(r.sku) : '<span class="rt-muted">—</span>'],
+      ['ASIN', r.asin ? esc(r.asin) : '<span class="rt-muted">—</span>'],
+      ['Qty expected', `<b>${r.qty_expected ?? '—'}</b>`],
+      ...(r.return_notes ? [['Notes', esc(r.return_notes)]] : []),
+      ...(r.checked_by ? [['Last updated', `${esc(r.checked_by)} · ${new Date(r.checked_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`]] : []),
+    ];
+    const list = filtered(), idx = list.findIndex(x => x.id === r.id);
+    const next = list.slice(idx + 1).find(x => toCheck(x) && x.id !== r.id) || list.find(x => toCheck(x) && x.id !== r.id);
+    document.getElementById('rtPanel').innerHTML = `
+      <div class="rt-ph"><div style="min-width:0"><div style="font-size:15px;font-weight:800;line-height:1.3">${r.item_name ? esc(r.item_name) : 'No product details'}</div>
+        <div class="rt-muted" style="margin-top:3px">${esc(r.return_type)}</div></div>
+        <button class="x" onclick="window.rtClosePanel()" aria-label="Close">${IC.x}</button></div>
+      <div class="rt-pb">
+        <dl class="rt-facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+        ${arrived ? '' : `<div class="rt-lockmsg">Still in transit — this can be checked once it's delivered back.</div>`}
+        <div class="rt-fl">Received?</div>
+        <div class="rt-opts">${RECEIVED.map(o => `<button class="rt-opt${draft.received === o ? ' on' : ''}" ${arrived ? '' : 'disabled'} onclick="window.rtDraft('received','${o}')">${o}</button>`).join('')}</div>
+        <div class="rt-fl">Condition</div>
+        <div class="rt-opts">${CONDITIONS.map(o => `<button class="rt-opt${draft.condition === o ? ' on' : ''}" ${arrived && draft.received !== 'Not received' ? '' : 'disabled'} onclick="window.rtDraft('condition','${o}')">${o}</button>`).join('')}</div>
+        ${draft.received === 'Not received' ? `<div class="rt-hint">Not received — no condition to record.</div>` : ''}
+        <div class="rt-fl">Warehouse notes</div>
+        <textarea class="rt-ta" id="rtNotes" placeholder="Anything the digital team should know" oninput="window.rtDraftNotes(this.value)">${esc(draft.warehouse_notes)}</textarea>
+        <div class="rt-actbox">Action ${act ? `<span class="rt-pill ${PILL.action[act]}">${ACT_IC[act]}${act}</span>` : '<span class="rt-muted">— set once it\'s checked</span>'}
+          ${act ? `<button class="rt-opt${draft.warehouse_action === 'Completed' ? ' on' : ''}" style="margin-left:auto;padding:5px 10px" onclick="window.rtDraft('warehouse_action','${draft.warehouse_action === 'Completed' ? '' : 'Completed'}')">${draft.warehouse_action === 'Completed' ? '✓ Completed' : 'Mark completed'}</button>` : ''}</div>
+      </div>
+      <div class="rt-pf">
+        <button class="rt-btn green" style="margin-left:auto" onclick="window.rtSavePanel(true)" ${next ? '' : 'title="Nothing else is waiting to be checked"'}>${next ? 'Save · next' : 'Save'}</button>
+      </div>`;
+    window._rtNext = next ? next.id : null;
+  }
+  window.rtDraft = function (k, v) {
+    draft[k] = v || null;
+    if (k === 'received' && v === 'Not received') draft.condition = null;
+    const notes = document.getElementById('rtNotes'); if (notes) draft.warehouse_notes = notes.value;
+    renderPanel();
+  };
+  window.rtDraftNotes = v => { if (draft) draft.warehouse_notes = v; };
+  window.rtSavePanel = async function (goNext) {
+    if (!draft) return;
+    const id = openId, nxt = window._rtNext;
+    const ok = await save(id, { received: draft.received || null, condition: draft.condition || null, warehouse_notes: (draft.warehouse_notes || '').trim() || null, warehouse_action: draft.warehouse_action || null });
+    if (!ok) return;
+    toast('Saved');
+    if (goNext && nxt) window.rtOpen(nxt); else window.rtClosePanel();
+  };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && openId != null) window.rtClosePanel(); });
+
+  /* ── FILTERS ── */
+  window.rtView = v => { view = v; shown = PAGE; render(); };
+  window.rtSetType = v => { typeF = v; shown = PAGE; renderFilt(); renderTable(); };
+  window.rtToggleCondF = k => { condF.has(k) ? condF.delete(k) : condF.add(k); shown = PAGE; renderFilt(); renderTable(); };
+  window.rtClearFilt = () => { typeF = ''; condF.clear(); shown = PAGE; renderFilt(); renderTable(); };
+  let sT; window.rtSearchInput = v => { clearTimeout(sT); sT = setTimeout(() => { q = v; shown = PAGE; renderTable(); }, 150); };
+  window.rtMore = () => { shown += PAGE; renderTable(); };
+
+  /* ── UPLOAD ── */
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = () => res(window.XLSX); s.onerror = () => rej(new Error('Could not load the Excel reader')); document.head.appendChild(s); });
+  }
+  async function readText(file) {
+    const buf = await file.arrayBuffer();
+    let t = new TextDecoder('utf-8').decode(buf);
+    if (t.includes('�')) t = new TextDecoder('windows-1252').decode(buf);
+    return t.replace(/^﻿/, '');
+  }
+  function parseDelimited(text) {
+    const first = text.split(/\r?\n/)[0] || '';
+    const d = (first.match(/\t/g) || []).length >= (first.match(/,/g) || []).length ? '\t' : ',';
+    const out = []; let row = [], cell = '', inQ = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQ) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else inQ = false; } else cell += ch; }
+      else if (ch === '"' && cell === '') inQ = true;
+      else if (ch === d) { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); out.push(row); row = []; cell = ''; }
+      else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); out.push(row); }
+    return out;
+  }
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function toYmd(v) {
+    if (v == null || v === '') return null;
+    if (v instanceof Date && !isNaN(v)) return v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0');
+    const s = String(v).trim(); if (!s) return null;
+    let m = s.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})/); if (m && MON[m[2].toLowerCase()]) return `${m[3]}-${String(MON[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    return null;
+  }
+  const clean = v => (v == null ? '' : String(v)).trim();
+  const titleCase = s => s.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+  /* File 1 — Amazon returns report: every row is a customer return */
+  function fromReturnsReport(table) {
+    const h = table[0].map(clean), ix = k => h.indexOf(k);
+    const need = ['Order ID', 'Amazon RMA ID', 'Tracking ID', 'Return delivery date'];
+    if (need.some(k => ix(k) < 0)) return null;
+    const g = (r, k) => clean(r[ix(k)]);
+    return table.slice(1).filter(r => r.length > 3 && g(r, 'Order ID')).map(r => {
+      const tracking = g(r, 'Tracking ID'), dl = toYmd(g(r, 'Return delivery date')), res = g(r, 'Resolution');
+      const rma = g(r, 'Amazon RMA ID'), oi = g(r, 'Order Item ID');
+      const note = !tracking ? 'No return label yet' : (res === 'RefundAtFirstScan' || res === 'AutomatedRefund') ? 'Refunded before item checked - check contents' : null;
+      const qty = parseInt(g(r, 'Return quantity'));
+      return {
+        row_key: 'C|' + (rma || g(r, 'Order ID')) + '|' + (oi || g(r, 'ASIN')),
+        return_type: CUST, order_id: g(r, 'Order ID'), tracking_id: tracking,
+        delivered_back: dl, status: dl ? 'Delivered' : 'In transit',
+        sku: g(r, 'Merchant SKU') || null, asin: g(r, 'ASIN') || null, item_name: g(r, 'Item name') || null,
+        qty_expected: isNaN(qty) ? null : qty, return_notes: note,
+        request_date: toYmd(g(r, 'Return request date')), source_status: g(r, 'Return request status') || null,
+      };
+    });
+  }
+  /* File 2 — Amazon Shipping report: only REVERSE legs are parcels coming back */
+  function fromShippingReport(table) {
+    const hi = table.findIndex(r => r.map(clean).includes('Leg Type') && r.map(clean).includes('TrackingId'));
+    if (hi < 0) return null;
+    const h = table[hi].map(clean), ix = k => h.indexOf(k), g = (r, k) => ix(k) < 0 ? '' : clean(r[ix(k)]);
+    return table.slice(hi + 1).filter(r => g(r, 'Leg Type').toUpperCase() === 'REVERSE' && g(r, 'TrackingId')).map(r => {
+      const st = g(r, 'Order status').toUpperCase(), back = st === 'RETURNED' || st === 'DELIVERED';
+      const dl = back ? toYmd(g(r, 'Delivered Date')) : null, qty = parseInt(g(r, 'Item Count'));
+      const orig = g(r, 'Alternate TrackingId');
+      return {
+        row_key: 'S|' + g(r, 'TrackingId'),
+        return_type: SHIP, order_id: g(r, 'Reference #') || g(r, 'Shipment #'), tracking_id: g(r, 'TrackingId'),
+        delivered_back: dl, status: back ? 'Delivered' : 'In transit',
+        qty_expected: isNaN(qty) ? null : qty,
+        return_notes: `Shipping status: ${titleCase(st || 'unknown')}${orig ? '; original tracking ' + orig : ''}`,
+        request_date: toYmd(g(r, 'Label Creation Date')), source_status: st || null,
+      };
+    });
+  }
+  async function readTable(file) {
+    if (/\.xlsx?$/i.test(file.name)) {
+      const X = await loadXlsx();
+      const wb = X.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      for (const n of wb.SheetNames) {
+        const t = X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' });
+        if (t.some(r => r.map(clean).includes('TrackingId') || r.map(clean).includes('Amazon RMA ID'))) return t;
+      }
+      return X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    }
+    return parseDelimited(await readText(file));
+  }
+  window.rtUpload = async function (fileList) {
+    const files = Array.from(fileList || []);   // copy first: the input is cleared right after
+    if (!files.length) return;
+    const busy = document.getElementById('rtUploading'), txt = document.getElementById('rtUploadingTxt');
+    busy.classList.add('on');
+    const results = [];
+    for (const file of files) {
+      txt.textContent = 'Reading ' + file.name + '…';
+      try {
+        const table = await readTable(file);
+        let kind = 'Returns report', recs = fromReturnsReport(table);
+        if (!recs) { kind = 'Shipping report'; recs = fromShippingReport(table); }
+        if (!recs) { results.push(`${file.name}: not a returns or shipping report — nothing changed`); continue; }
+        const seen = new Map(); recs.forEach(r => seen.set(r.row_key, r)); recs = [...seen.values()];
+        const known = new Set(rows.map(r => r.row_key));
+        const added = recs.filter(r => !known.has(r.row_key)).length, updated = recs.length - added;
+        const now = new Date().toISOString();
+        txt.textContent = `Saving ${recs.length} lines from ${file.name}…`;
+        for (let i = 0; i < recs.length; i += 500) {
+          const chunk = recs.slice(i, i + 500).map(r => ({ ...r, last_upload_at: now }));
+          const { error } = await sb.from('returns_tracker').upsert(chunk, { onConflict: 'row_key' });
+          if (error) throw error;
+        }
+        await sb.from('returns_tracker_uploads').insert({ file_name: file.name, file_kind: kind, rows_in_file: recs.length, rows_added: added, rows_updated: updated, uploaded_by: me() });
+        results.push(`${kind}: ${added} new, ${updated} updated`);
+      } catch (e) { console.warn(e); results.push(`${file.name}: failed — ${e.message || e}`); }
+    }
+    busy.classList.remove('on');
+    await load();
+    toast(results.join(' · '), results.some(r => /failed|not a/.test(r)));
+  };
+
+  load();
+})();
+</script>
