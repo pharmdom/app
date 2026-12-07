@@ -3953,9 +3953,10 @@ function scEanClick(e,el){
 function scLeadInfo(raw){
   const t=String(raw??'').replace(/\s+/g,' ').trim();
   if(!t)return null;
-  if(/^in stock$/i.test(t))return{kind:'stock',label:'In stock'};
+  if(/^in stock$/i.test(t))return{kind:'stock',label:'In Stock'};
   if(/^(available\b.*)?due in$/i.test(t))return{kind:'due',label:'Due in'};
-  const rest=t.replace(/^lead\s*time[:\s-]*/i,'').trim()||t;
+  const rest=(t.replace(/^lead\s*time[:\s-]*/i,'').trim()||t)
+    .replace(/\bweeks\b/gi,'wks').replace(/\bweek\b/gi,'wk').replace(/\bdays\b/gi,'days').replace(/\bday\b/gi,'day');
   return{kind:'lead',label:rest};
 }
 function scStockNum(v){
@@ -3967,9 +3968,9 @@ function scMetaTags(r){
   const raw=String(r.lead_time??'').trim(),li=scLeadInfo(raw);
   if(!li)return'';
   const tip=`title="From the supplier's file: ${esc(raw)}"`;
-  if(li.kind==='stock'){const q=scStockNum(r.stock_qty);return `<div class="sc-meta"><span class="sc-meta-t instock" ${tip}>In stock${q?` · ${esc(q)}`:''}</span></div>`;}
+  if(li.kind==='stock'){const q=scStockNum(r.stock_qty);return `<div class="sc-meta"><span class="sc-meta-t instock" ${tip}>In Stock${q?`: ${esc(q)}`:''}</span></div>`;}
   if(li.kind==='due')return `<div class="sc-meta"><span class="sc-meta-t due" ${tip}>Due in</span></div>`;
-  return `<div class="sc-meta"><span class="sc-meta-t lead" ${tip}>Lead: ${esc(li.label)}</span></div>`;
+  return `<div class="sc-meta"><span class="sc-meta-t lead" ${tip}>Lead time: ${esc(li.label)}</span></div>`;
 }
 /* MOQ column (before Cost): only when the lines shown have MOQ values; sized to the longest value */
 function scMoqColW(rows){
