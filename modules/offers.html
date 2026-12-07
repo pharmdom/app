@@ -425,23 +425,6 @@ body{overflow:hidden}
 .btn-approve-loading{background:#166534!important;border-color:#166534!important;cursor:default!important;opacity:.85;}
 
 /* MERGE MODAL */
-.merge-overlay{position:fixed;inset:0;background:rgba(12,21,38,.5);z-index:1200;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .18s;backdrop-filter:blur(3px);}
-.merge-overlay.open{opacity:1;pointer-events:all}
-.merge-box{background:var(--surface);border-radius:var(--r-xl);padding:22px;width:440px;max-width:94vw;box-shadow:var(--sh-lg);}
-.merge-box h3{font-size:15px;font-weight:800;margin-bottom:6px}
-.merge-box p{font-size:12.5px;color:var(--text3);margin-bottom:14px;line-height:1.6}
-.merge-list{display:flex;flex-direction:column;gap:7px;max-height:280px;overflow-y:auto;margin-bottom:16px}
-.merge-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1.5px solid var(--border);border-radius:var(--r);cursor:pointer;transition:all .15s;background:var(--surface2);}
-.merge-item:hover{border-color:var(--accent-bd);background:var(--accent-bg)}
-.merge-item.selected-first{border-color:#15803d;background:#dcfce7}
-.merge-item.selected-other{border-color:var(--accent);background:var(--accent-bg)}
-.merge-item-avatar{width:28px;height:28px;border-radius:7px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800}
-.merge-item-name{font-size:12.5px;font-weight:600;color:var(--text);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.merge-item-count{font-size:10px;color:var(--text4)}
-.merge-badge{font-size:9px;font-weight:700;padding:2px 6px;border-radius:20px;flex-shrink:0}
-.merge-badge.target{background:#dcfce7;color:#15803d}
-.merge-badge.source{background:var(--accent-bg);color:var(--accent)}
-.merge-actions{display:flex;gap:8px;justify-content:flex-end}
 
 /* REJECTED MODAL */
 .rejected-overlay{position:fixed;inset:0;background:rgba(12,21,38,.5);z-index:1200;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .18s;backdrop-filter:blur(3px);}
@@ -583,18 +566,6 @@ body{overflow:hidden}
   </div>
 </div>
 
-<!-- Merge -->
-<div class="merge-overlay" id="mergeOverlay">
-  <div class="merge-box">
-    <h3>Merge Supplier Kanbans</h3>
-    <p>Select 2 or more columns to merge. The <span style="color:#15803d;font-weight:700">first selected</span> supplier name will be used for all.</p>
-    <div class="merge-list" id="mergeList"></div>
-    <div class="merge-actions">
-      <button class="btn btn-secondary btn-sm" onclick="closeMergeModal()">Cancel</button>
-      <button class="btn btn-sm" id="mergeDoneBtn" style="background:#1847d4;border-color:#1847d4;color:#fff" onclick="doMerge()">Merge Selected</button>
-    </div>
-  </div>
-</div>
 
 <!-- Rejected Offers -->
 <div class="rejected-overlay" id="rejectedOverlay">
@@ -662,10 +633,6 @@ body{overflow:hidden}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v7h14v-7"/><path d="M10 20v-4h4v4"/></svg>
         </button>
       </div>
-      <button class="nav-btn" onclick="openMergeModal()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M8 6H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/><path d="M16 6h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
-        Merge
-      </button>
       <button class="of-up-btn" title="Upload a supplier's offers" onclick="openImportOffersDrawer()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         Upload
@@ -770,7 +737,6 @@ let _navItems    = [];
 let _navIndex    = 0;
 let _navSupplier = '';
 let _navAllGroups= [];
-let _mergeSelected = [];
 /* ── EAN MATCHING: leading zeros are ignored (0012345678905 == 12345678905) ── */
 function normEan(v){const s=String(v==null?'':v).trim().replace(/\.0+$/,'');const t=s.replace(/^0+/,'');return t||s;}
 function eanVariants(v){const b=normEan(v);if(!b)return[];const out=new Set([String(v).trim(),b]);let x=b;while(x.length<14){x='0'+x;out.add(x);}return[...out];}
@@ -1542,75 +1508,6 @@ async function completeOfferApproval(){
 }
   
 
-/* ── MERGE ── */
-function openMergeModal(){
-  _mergeSelected=[];
-  const supMap=getCachedSupMap();
-  const cols={};
-  offersData.forEach(r=>{
-    const raw=r.supplier_name||'Unknown';
-    const canonical=supMap[raw]||raw;
-    if(!cols[canonical])cols[canonical]={count:0,rawNames:new Set()};
-    cols[canonical].count++;cols[canonical].rawNames.add(raw);
-  });
-  const list=document.getElementById('mergeList');
-  list.innerHTML='';
-  Object.keys(cols).sort().forEach(sup=>{
-    const colour=getColour(sup);
-    const item=document.createElement('div');item.className='merge-item';item.dataset.sup=sup;
-    item.innerHTML=`<div class="merge-item-avatar" style="background:${colour.bg};color:${colour.fg}">${esc(initials(sup))}</div><div class="merge-item-name" title="${esc(Array.from(cols[sup].rawNames).join(', '))}">${esc(sup)}</div><div class="merge-item-count">${cols[sup].count} offers</div><div class="merge-badge" id="mbadge_${esc(sup.replace(/\s/g,'_'))}"></div>`;
-    item.addEventListener('click',()=>toggleMergeItem(item,sup));
-    list.appendChild(item);
-  });
-  document.getElementById('mergeOverlay').classList.add('open');
-}
-function toggleMergeItem(item,sup){
-  const idx=_mergeSelected.indexOf(sup);
-  if(idx>-1)_mergeSelected.splice(idx,1);else _mergeSelected.push(sup);
-  document.querySelectorAll('.merge-item').forEach(el=>{
-    const s=el.dataset.sup,pos=_mergeSelected.indexOf(s);
-    el.classList.remove('selected-first','selected-other');
-    const badge=el.querySelector('.merge-badge');badge.textContent='';badge.className='merge-badge';
-    if(pos===0){el.classList.add('selected-first');badge.textContent='TARGET';badge.className='merge-badge target';}
-    else if(pos>0){el.classList.add('selected-other');badge.textContent='→ merge';badge.className='merge-badge source';}
-  });
-  document.getElementById('mergeDoneBtn').disabled=_mergeSelected.length<2;
-}
-function closeMergeModal(){document.getElementById('mergeOverlay').classList.remove('open');_mergeSelected=[];}
-async function doMerge(){
-  if(_mergeSelected.length<2){toast('Select at least 2 columns','error');return;}
-  const targetSupplier=_mergeSelected[0];
-  const allRaw=[];
-  offersData.forEach(r=>{const s=r.supplier_name||'';if(s&&allRaw.indexOf(s)<0)allRaw.push(s);});
-  const supMap=getCachedSupMap();
-  const sourceNames=[];
-  allRaw.forEach(raw=>{
-    const canonical=supMap[raw]||raw;
-    if(_mergeSelected.slice(1).indexOf(canonical)>-1)sourceNames.push(raw);
-  });
-  if(!sourceNames.length){toast('Nothing to merge','error');return;}
-  closeMergeModal();
-  const tid=toast('Merging…','loading',0);
-  try{
-    // Update all source rows in Supabase
-    for(const srcName of sourceNames){
-      const{error}=await sb.from('offers').update({supplier_name:targetSupplier}).eq('supplier_name',srcName);
-      if(error)throw error;
-    }
-    // Update local data
-    const sourceSet={};
-    sourceNames.forEach(s=>{sourceSet[s.toLowerCase().trim()]=true;});
-    offersData.forEach(row=>{
-      if(sourceSet[String(row.supplier_name||'').toLowerCase().trim()]){
-        row.supplier_name=targetSupplier;
-      }
-    });
-    Object.keys(_colourMap).forEach(k=>{if(sourceNames.includes(k))delete _colourMap[k];});
-    populateFilters();renderView();updateChips();
-    removeToast(tid);toast('Merged into "'+targetSupplier+'"','success');
-  }catch(e){removeToast(tid);toast('Merge failed: '+e.message,'error');}
-}
-
 /* ── REJECTED MODAL ── */
 function openRejectedModal(){
   const rejected=getRejected();
@@ -1671,7 +1568,6 @@ document.addEventListener('keydown',e=>{
     if(document.getElementById('importOffersDrawer').classList.contains('open')){closeImportOffersDrawer();return;}
     if(document.getElementById('confirmOverlay').classList.contains('open')){closeConfirm();return;}
     if(document.getElementById('rejectOverlay').classList.contains('open')){closeRejectModal();return;}
-    if(document.getElementById('mergeOverlay').classList.contains('open')){closeMergeModal();return;}
     if(document.getElementById('rejectedOverlay').classList.contains('open')){closeRejectedModal();return;}
     if(document.getElementById('detailDrawer').classList.contains('open')){closeDrawer();return;}
   }
@@ -2950,7 +2846,6 @@ window.openLightbox=openLightbox;window.closeLightbox=closeLightbox;
 window.confirmDeleteOffer=confirmDeleteOffer;
 window.openRejectModal=openRejectModal;window.closeRejectModal=closeRejectModal;window.doRejectOffer=doRejectOffer;
 window.doApproveOffer=doApproveOffer;
-window.openMergeModal=openMergeModal;window.closeMergeModal=closeMergeModal;window.doMerge=doMerge;
 window.closeConfirm=closeConfirm;window.doConfirm=doConfirm;
 window.openRejectedModal=openRejectedModal;window.closeRejectedModal=closeRejectedModal;
 
