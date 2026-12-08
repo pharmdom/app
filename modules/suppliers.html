@@ -3259,12 +3259,17 @@ function scLooksLikeLead(rows,col){
   return n>0&&hit/n>=0.8;
 }
 
+/* Suppliers whose price column is a CASE price — the unit price saved is price ÷ case size (same rule as the old Sheets sync) */
+const SC_CASE_PRICE_SUPPLIERS=['wholesale trading supplies'];
+function scIsCasePriceSupplier(sup){return !!sup&&SC_CASE_PRICE_SUPPLIERS.includes(String(sup.name||'').trim().toLowerCase());}
 function detectMapping(headers,rows){
   const map={};
   Object.entries(COL_MAP).forEach(([col,aliases])=>{
     const found=headers.find(h=>aliases.includes(h.toLowerCase().trim()));
     map[col]=found||'';
   });
+  // case size: the best-named column wins (e.g. 'Pack' over 'Available', which is usually stock), not whichever comes first
+  {const low=h=>String(h).toLowerCase().trim();for(const a of COL_MAP.case_size){const h=headers.find(x=>low(x)===a);if(h){map.case_size=h;break;}}}
   if(!map.stock_qty){const st=headers.find(h=>/^stocks?\s+as\s+(of|at)\b/i.test(String(h).trim()));if(st)map.stock_qty=st;}   // RAM: 'STOCKS AS OF 30/11/2026' — the date changes
   if(!map.lead_time){const notes=headers.find(h=>h.toLowerCase().trim()==='notes');if(notes&&scLooksLikeLead(rows,notes))map.lead_time=notes;}
   // If ean didn't map but there's a BARCODE column, use it for EAN
@@ -3417,7 +3422,8 @@ const tid=toast('Analysing '+importRows.length+' rows…','loading',0);
   const ean=/^\d{6,14}$/.test(eanRaw)?eanRaw:null;
   const product_name=getVal(row,'product_name')||null;
   const costTxt=String(getVal(row,'cost')||'').trim();
-  const cost=scParseMoney(costTxt);
+  let cost=scParseMoney(costTxt);
+  if(cost!=null&&scIsCasePriceSupplier(sup)){const cs=parseFloat(String(getVal(row,'case_size')||'').replace(/[^0-9.]/g,''));if(!isNaN(cs)&&cs>0)cost=Math.round((cost/cs)*100)/100;}
   const cost_note=cost==null&&costTxt!==''?costTxt.slice(0,60):null;   // e.g. TBC, POA — shown on the line
   if(cost_note)badPrice++;
   if(!ean||!product_name){skippedIncomplete++;return;}
