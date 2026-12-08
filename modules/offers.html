@@ -2140,12 +2140,32 @@ const headers = splitImportOffersLine(lines[rowIdx]).map(h => h.trim().replace(/
   _importOffersMapping = {
     product_name: '',
     ean: '',
-    cost_of_unit: ''
+    cost_of_unit: '',
+    case_qty: ofGuessCaseCol(headers)   // e.g. 'Pack' — never 'Available' (stock)
 };
   showImportOffersMapping(headers, rows);
 }
 window.selectImportOffersHeaderRow = selectImportOffersHeaderRow;
 
+/* Suppliers who send a CASE price — the unit price saved is price ÷ case qty (same rule as the Sheets sync) */
+const OF_CASE_PRICE_SUPPLIERS = ['wholesale trading supplies'];
+const OF_CASE_COLS = ['case', 'case size', 'case qty', 'case quantity', 'pack size', 'pack', 'qty per case', 'unit quantity'];
+function ofGuessCaseCol(headers) {
+  const low = h => String(h || '').toLowerCase().trim();
+  for (const a of OF_CASE_COLS) { const h = (headers || []).find(x => low(x) === a); if (h) return h; }
+  return '';
+}
+function ofCaseQty(v) {
+  const t = String(v ?? '').trim();
+  if (/^\d+(\.\d+)?$/.test(t)) return parseFloat(t);
+  const m = t.match(/^\d+\s*[x×]\s*(\d+)$/i);          // e.g. "864 x 6" → 6 per case
+  return m ? parseFloat(m[1]) : NaN;
+}
+function ofUnitCost(cost, caseVal, supplierName) {
+  if (cost == null || !OF_CASE_PRICE_SUPPLIERS.includes(String(supplierName || '').trim().toLowerCase())) return cost;
+  const cs = ofCaseQty(caseVal);
+  return !isNaN(cs) && cs > 0 ? Math.round((cost / cs) * 100) / 100 : cost;
+}
 function showImportOffersMapping(headers, rows) {
   const supOptions = _importOffersSuppliers.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
   const colOptions = (field) => ['<option value="">— ignore —</option>',
@@ -2155,7 +2175,8 @@ function showImportOffersMapping(headers, rows) {
 const fields = [
   { key: 'product_name', label: 'Product Name', required: true },
   { key: 'ean', label: 'EAN', required: false },
-  { key: 'cost_of_unit', label: 'Cost of Unit (£)', required: false }
+  { key: 'cost_of_unit', label: 'Cost of Unit (£)', required: false },
+  { key: 'case_qty', label: 'Case qty', required: false }
 ];
 
   let html = `
@@ -2380,8 +2401,9 @@ async function doImportOffers() {
   _importOffersRows.forEach(row => {
    const productName = getVal(row, 'product_name');
     const eanCheck = getVal(row, 'ean').trim();
-    const cost = scParseMoney(getVal(row, 'cost_of_unit'));
+    let cost = scParseMoney(getVal(row, 'cost_of_unit'));
     if (!productName || !eanCheck || cost == null) { skipped++; return; }
+    cost = ofUnitCost(cost, getVal(row, 'case_qty'), supplierName);   // Wholesale Trading Supplies: case price ÷ case qty
     let eanRaw = getVal(row, 'ean').trim();
     // Handle scientific notation (e.g. 5.01234e+12) and float suffix (e.g. 12345678.0)
     if (eanRaw) {
