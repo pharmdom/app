@@ -344,6 +344,15 @@ col.col-agent     { width: 110px; }
 .rso-range label{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:4px;padding:0 10px}
 .rso-range b{font-weight:700;color:#94a3b8}.rso-range i{font-style:normal;color:#94a3b8}
 .rso-range input{border:none;outline:none;box-shadow:none!important;height:34px;flex:1;width:100%;min-width:0;padding:0;font:inherit;font-size:13.5px}
+.rso-bd{max-height:min(62vh,560px);overflow-y:auto}
+.rso-item{display:flex;flex-direction:column;gap:12px;padding:14px;border:1.5px solid #eef1f5;border-radius:14px;background:#fcfcfd}
+.rso-item-hd{display:flex;align-items:center;gap:8px;margin-bottom:-4px}
+.rso-item-hd b{font-size:11px;font-weight:700;color:#6d28d9;text-transform:uppercase;letter-spacing:.4px}
+.rso-rm{margin-left:auto;display:inline-flex;align-items:center;gap:4px;border:none;background:none;font:inherit;font-size:12px;font-weight:600;color:#94a3b8;cursor:pointer;padding:2px 4px;border-radius:6px}
+.rso-rm:hover{color:#b91c1c;background:#fef2f2}.rso-rm svg{width:12px;height:12px}
+.rso-item.bad{border-color:#fecaca;background:#fffafa}
+.rso-add{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:38px;border:1.5px dashed #c4b5fd;border-radius:12px;background:#faf5ff;color:#6d28d9;font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:background .15s,border-color .15s}
+.rso-add:hover{background:#f3e8ff;border-color:#a78bfa}.rso-add svg{width:14px;height:14px}
 .rso-err{font-size:12px;font-weight:600;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:9px;padding:8px 10px}
 .rso-ft{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px 18px}
 .modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.5); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 16px; backdrop-filter: blur(4px); }
@@ -701,15 +710,8 @@ col.col-agent     { width: 110px; }
       <button type="button" class="rso-x" onclick="rsoClose()" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <div class="rso-bd">
-      <label class="rso-f"><span>ASIN</span><input id="rsoAsin" maxlength="10" placeholder="B0C1XYZ123" spellcheck="false" required></label>
-      <div class="rso-checks">
-        <div class="rso-row"><span>No Amazon on the ASIN</span><div class="rso-yn" data-k="no_amazon"><button type="button" data-v="1">Yes</button><button type="button" data-v="0">No</button></div></div>
-        <div class="rso-row"><span>5 or less offers</span><div class="rso-yn" data-k="offers_5_or_less"><button type="button" data-v="1">Yes</button><button type="button" data-v="0">No</button></div></div>
-        <div class="rso-row"><span>50+ sales a month</span><div class="rso-yn" data-k="sales_50_plus"><button type="button" data-v="1">Yes</button><button type="button" data-v="0">No</button></div></div>
-      </div>
-      <div class="rso-f"><span>Good price range</span>
-        <div class="rso-range"><label><b>£</b><input id="rsoMin" type="number" min="0" step="0.01" placeholder="From"></label><i>–</i><label><b>£</b><input id="rsoMax" type="number" min="0" step="0.01" placeholder="To"></label></div>
-      </div>
+      <div id="rsoItems" style="display:flex;flex-direction:column;gap:12px"></div>
+      <button type="button" class="rso-add" onclick="rsoAdd()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Add another ASIN</button>
       <div class="rso-err" id="rsoErr" hidden></div>
     </div>
     <div class="rso-ft"><button type="button" class="btn btn-ghost" onclick="rsoClose()">Cancel</button><button type="submit" class="btn btn-primary" id="rsoSaveBtn">Add opportunity</button></div>
@@ -3401,28 +3403,43 @@ window.switchTab = switchTab; window.openAddModal = openAddModal;
 (function(){
   const $=id=>document.getElementById(id);
   const yn=()=>[...document.querySelectorAll('#rsoModal .rso-yn')];
+  const X='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+  const YN=(k,l)=>`<div class="rso-row"><span>${l}</span><div class="rso-yn" data-k="${k}"><button type="button" data-v="1">Yes</button><button type="button" data-v="0">No</button></div></div>`;
+  const itemHtml=()=>`<div class="rso-item"><div class="rso-item-hd"><b></b><button type="button" class="rso-rm">${X}Remove</button></div>
+    <label class="rso-f"><span>ASIN</span><input class="rso-asin" maxlength="10" placeholder="B0C1XYZ123" spellcheck="false"></label>
+    <div class="rso-checks">${YN('no_amazon','No Amazon on the ASIN')}${YN('offers_5_or_less','5 or less offers')}${YN('sales_50_plus','50+ sales a month')}</div>
+    <div class="rso-f"><span>Good price range</span><div class="rso-range"><label><b>£</b><input class="rso-min" type="number" min="0" step="0.01" placeholder="From"></label><i>–</i><label><b>£</b><input class="rso-max" type="number" min="0" step="0.01" placeholder="To"></label></div></div></div>`;
+  const items=()=>[...document.querySelectorAll('#rsoItems .rso-item')];
+  function relabel(){const its=items();its.forEach((it,i)=>{it.querySelector('.rso-item-hd b').textContent='ASIN '+(i+1);it.querySelector('.rso-item-hd').style.display=its.length>1?'':'none';});
+    const n=its.length;$('rsoSaveBtn').textContent=n>1?`Add ${n} opportunities`:'Add opportunity';}
+  window.rsoAdd=function(focus=true){$('rsoItems').insertAdjacentHTML('beforeend',itemHtml());relabel();const it=items().at(-1);if(focus){it.scrollIntoView({block:'nearest',behavior:'smooth'});setTimeout(()=>it.querySelector('.rso-asin').focus(),60);}};
+  document.addEventListener('input',e=>{const it=e.target.closest('#rsoModal .rso-item.bad');if(it){it.classList.remove('bad');err('');}});
+  document.addEventListener('click',e=>{const b=e.target.closest('#rsoModal .rso-rm');if(!b)return;b.closest('.rso-item').remove();relabel();});
   window.rsoOpen=function(){
-    $('rsoAsin').value='';$('rsoMin').value='';$('rsoMax').value='';$('rsoErr').hidden=true;
-    yn().forEach(g=>g.querySelectorAll('button').forEach(b=>b.classList.remove('on')));
-    $('rsoModal').classList.add('open');setTimeout(()=>$('rsoAsin').focus(),50);
+    $('rsoItems').innerHTML='';$('rsoErr').hidden=true;rsoAdd(false);
+    $('rsoModal').classList.add('open');setTimeout(()=>items()[0].querySelector('.rso-asin').focus(),50);
   };
   window.rsoClose=function(){$('rsoModal').classList.remove('open');};
   document.addEventListener('click',e=>{const b=e.target.closest('#rsoModal .rso-yn button');if(!b)return;const was=b.classList.contains('on');b.parentElement.querySelectorAll('button').forEach(x=>x.classList.remove('on'));if(!was)b.classList.add('on');});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('rsoModal')?.classList.contains('open'))rsoClose();});
   const err=t=>{const el=$('rsoErr');el.textContent=t;el.hidden=!t;};
   window.rsoSave=async function(){
-    const asin=$('rsoAsin').value.trim().toUpperCase();
-    if(!/^[A-Z0-9]{10}$/.test(asin))return err('Enter a 10-character ASIN (e.g. B0C1XYZ123)');
-    const pick=k=>{const on=document.querySelector(`#rsoModal .rso-yn[data-k="${k}"] button.on`);return on?on.dataset.v==='1':null;};
-    const num=v=>{const n=parseFloat(v);return isNaN(n)?null:Math.round(n*100)/100;};
-    let lo=num($('rsoMin').value),hi=num($('rsoMax').value);
-    if(lo!=null&&hi!=null&&lo>hi){const t=lo;lo=hi;hi=t;}
-    const row={asin,no_amazon:pick('no_amazon'),offers_5_or_less:pick('offers_5_or_less'),sales_50_plus:pick('sales_50_plus'),price_min:lo,price_max:hi,added_by:getCurrentAgentName()||null};
-    const btn=$('rsoSaveBtn');btn.disabled=true;btn.textContent='Adding…';
-    try{const{error}=await sb.from('reverse_sourcing').insert(row);if(error)throw error;
-      rsoClose();(typeof showToast==='function'?showToast:(m)=>alert(m))(asin+' added to Reverse Sourcing','success');}
+    err('');const num=v=>{const n=parseFloat(v);return isNaN(n)?null:Math.round(n*100)/100;};
+    const by=getCurrentAgentName()||null,rows=[],seen=new Set();let bad=null;
+    items().forEach((it,i)=>{it.classList.remove('bad');
+      const asin=it.querySelector('.rso-asin').value.trim().toUpperCase();
+      const pick=k=>{const on=it.querySelector(`.rso-yn[data-k="${k}"] button.on`);return on?on.dataset.v==='1':null;};
+      if(!/^[A-Z0-9]{10}$/.test(asin)){it.classList.add('bad');bad=bad||[it,`ASIN ${i+1}: enter a 10-character ASIN (e.g. B0C1XYZ123)`];return;}
+      if(seen.has(asin)){it.classList.add('bad');bad=bad||[it,`${asin} is in the form twice`];return;}
+      seen.add(asin);let lo=num(it.querySelector('.rso-min').value),hi=num(it.querySelector('.rso-max').value);
+      if(lo!=null&&hi!=null&&lo>hi){const t=lo;lo=hi;hi=t;}
+      rows.push({asin,no_amazon:pick('no_amazon'),offers_5_or_less:pick('offers_5_or_less'),sales_50_plus:pick('sales_50_plus'),price_min:lo,price_max:hi,added_by:by});});
+    if(bad){bad[0].scrollIntoView({block:'nearest',behavior:'smooth'});bad[0].querySelector('.rso-asin').focus();return err(bad[1]);}
+    const btn=$('rsoSaveBtn'),label=btn.textContent;btn.disabled=true;btn.textContent='Adding…';
+    try{const{error}=await sb.from('reverse_sourcing').insert(rows);if(error)throw error;
+      rsoClose();(typeof showToast==='function'?showToast:(m)=>alert(m))(rows.length>1?`${rows.length} ASINs added to Reverse Sourcing`:rows[0].asin+' added to Reverse Sourcing','success');}
     catch(e){err('Could not save — '+(e.message||e));}
-    finally{btn.disabled=false;btn.textContent='Add opportunity';}
+    finally{btn.disabled=false;btn.textContent=label;}
   };
 })();
 window.closeModal = closeModal; window.saveProduct = saveProduct;
