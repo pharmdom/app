@@ -460,6 +460,7 @@ function selectInvoice(invoiceNumber){
   if(!inv) return;
   currentInvoice=JSON.parse(JSON.stringify(inv));
   isNew=false;
+  recalcTotals();
   renderPreview();
   renderList();
 }
@@ -484,6 +485,21 @@ function newInvoice(){
 }
 
 function emptyLine(){ return{qty:1,description:'',preVat:0,vatRate:20,vat:0,lineTotal:0}; }
+
+/* The only place a line's figures are worked out. Line Item Price includes VAT;
+   VAT = price × rate ÷ (100 + rate); Pre-VAT = price − VAT (the whole line, never a per-unit price). */
+const r2=n=>Math.round((Number(n)||0)*100)/100;
+function calcLine(line){
+  const total=r2(line.lineTotal), rate=Number(line.vatRate)||0;
+  line.lineTotal=total;
+  line.vat=rate>0?r2(total*rate/(100+rate)):0;
+  line.preVat=r2(total-line.vat);
+  return line;
+}
+function paintLine(idx,line){
+  const vc=document.getElementById('vat_'+idx),pc=document.getElementById('preVat_'+idx);
+  if(vc)vc.textContent=fmt(line.vat); if(pc)pc.textContent=fmt(line.preVat);
+}
 
 /* ── RENDER PREVIEW ── */
 function renderPreview(){
@@ -567,7 +583,7 @@ function renderPreview(){
         <div class="inv-bank-row"><span class="inv-bank-key">Sort Code</span><span class="inv-bank-val">${esc(COMPANY.bank.sortCode)}</span></div>
       </div>
     </div>
-    <div class="inv-footer">${esc(COMPANY.name)} · ${esc(COMPANY.tradingAs)} · VAT Reg: ${esc(COMPANY.vat)} · Co. No: ${esc(COMPANY.companyNo)}<br>Thank you for your business. Please pay within 30 days of invoice date.</div>
+    <div class="inv-footer">${esc(COMPANY.name)} · ${esc(COMPANY.tradingAs)} · VAT Reg: ${esc(COMPANY.vat)} · Co. No: ${esc(COMPANY.companyNo)}<br>Thank you for your business.</div>
   </div>`;
   document.querySelectorAll('textarea.inv-editable').forEach(ta=>autoResizeTA(ta));
 }
@@ -583,7 +599,12 @@ function totalsHTML(){
 /* ── FIELD UPDATES ── */
 function updateField(field,value){ if(!currentInvoice) return; currentInvoice[field]=value; }
 function updateAddress(field,value){ if(!currentInvoice) return; const a=parseAddress(currentInvoice.clientAddress); a[field]=value; currentInvoice.clientAddress=serializeAddress(a); }
-function updateDateFromPicker(val){ if(!currentInvoice||!val) return; currentInvoice.date=val; }
+function updateDateFromPicker(val){
+  if(!currentInvoice||!val) return;
+  const m=String(val).match(/^(\d{4})-(\d{2})-(\d{2})$/); if(!m) return;
+  const time=(String(currentInvoice.date||'').match(/,\s*(\d{2}:\d{2}(:\d{2})?)$/)||[])[1]||'00:00:00';
+  currentInvoice.date=`${m[3]}/${m[2]}/${m[1]}, ${time}`;   // same format as every other invoice: dd/mm/yyyy, hh:mm:ss
+}
 function autoResizeTA(ta){ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; }
 
 /* ── LINE ITEMS ── */
@@ -591,13 +612,8 @@ function updateLineFromTotal(idx,value){
   if(!currentInvoice) return;
   const line=currentInvoice.lineItems[idx];
   if(!line) return;
-  const lineTotal=parseFloat(value)||0;
-  line.lineTotal=lineTotal;
-  const vatRate=Number(line.vatRate)||0;
-  if(vatRate>0){ line.vat=parseFloat((lineTotal*vatRate/(100+vatRate)).toFixed(2)); line.preVat=parseFloat((lineTotal-line.vat).toFixed(2)); }
-  else{ line.vat=0; line.preVat=parseFloat((lineTotal/(Number(line.qty)||1)).toFixed(2)); }
-  const vc=document.getElementById('vat_'+idx); const pc=document.getElementById('preVat_'+idx);
-  if(vc)vc.textContent=fmt(line.vat); if(pc)pc.textContent=fmt(line.preVat);
+  line.lineTotal=parseFloat(value)||0;
+  calcLine(line);paintLine(idx,line);
   recalcTotals();
 }
 
@@ -608,25 +624,17 @@ function updateLine(idx,field,value){
   if(field==='qty') line.qty=Number(value)||0;
   else if(field==='vatRate') line.vatRate=Number(value)||0;
   else if(field==='description'){line.description=value;return;}
-  const lineTotal=line.lineTotal||0,vatRate=Number(line.vatRate)||0;
-  if(vatRate>0){line.vat=parseFloat((lineTotal*vatRate/(100+vatRate)).toFixed(2));line.preVat=parseFloat((lineTotal-line.vat).toFixed(2));}
-  else{line.vat=0;line.preVat=parseFloat((lineTotal/(Number(line.qty)||1)).toFixed(2));}
-  const vc=document.getElementById('vat_'+idx);const pc=document.getElementById('preVat_'+idx);
-  if(vc)vc.textContent=fmt(line.vat);if(pc)pc.textContent=fmt(line.preVat);
+  calcLine(line);paintLine(idx,line);
   recalcTotals();
 }
 
 function recalcTotals(){
   if(!currentInvoice) return;
-  let subtotal=0,totalVat=0,grandTotal=0;
-  (currentInvoice.lineItems||[]).forEach(l=>{
-    subtotal+=parseFloat((l.preVat||0).toFixed(2));
-    totalVat+=parseFloat((l.vat||0));
-    grandTotal+=(l.lineTotal||0);
-  });
-  currentInvoice.subtotal=parseFloat(subtotal.toFixed(2));
-  currentInvoice.totalVat=parseFloat(totalVat.toFixed(2));
-  currentInvoice.grandTotal=parseFloat(grandTotal.toFixed(2));
+  let totalVat=0,grandTotal=0;
+  (currentInvoice.lineItems||[]).forEach(l=>{ calcLine(l); totalVat+=l.vat; grandTotal+=l.lineTotal; });
+  currentInvoice.totalVat=r2(totalVat);
+  currentInvoice.grandTotal=r2(grandTotal);
+  currentInvoice.subtotal=r2(currentInvoice.grandTotal-currentInvoice.totalVat);   // Subtotal + VAT = Grand Total, always
   const el=document.getElementById('invTotals');
   if(el)el.innerHTML=totalsHTML();
   updateStats();
@@ -650,7 +658,7 @@ function removeLine(idx){
 async function saveInvoice(){
   if(!currentInvoice) return;
   if(!currentInvoice.clientName.trim()){showToast('Please enter a client name','error');return;}
-  currentInvoice.date=ukNow();
+  if(!currentInvoice.date) currentInvoice.date=ukNow();   // a new invoice already has today's date; a chosen date is kept
   const btn=document.getElementById('saveBtn');
   btn.disabled=true;
   btn.innerHTML='<span class="spinner sm"></span> Saving…';
@@ -757,7 +765,7 @@ function buildInvoiceHTML(inv,forPdf){
       <td style="vertical-align:top;width:55%"><div style="font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.8px;color:#94a3b8;margin-bottom:6px">Order Notes</div><div style="font-size:12px;color:#64748b;line-height:1.6;white-space:pre-wrap">${esc(inv.orderNotes||'N/A')}</div></td>
       <td style="vertical-align:top"><div style="background:#f8fafc;border-radius:10px;padding:12px 16px;border:1px solid #e2e8f0"><div style="font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.8px;color:#94a3b8;margin-bottom:6px">Payment Details</div><table style="width:100%;font-size:11px" cellpadding="0" cellspacing="0"><tr><td style="color:#94a3b8;font-weight:600;padding:2px 0">Account Name</td><td style="text-align:right;color:#0f172a;font-weight:700;padding:2px 0">${esc(COMPANY.bank.name)}</td></tr><tr><td style="color:#94a3b8;font-weight:600;padding:2px 0">Account No.</td><td style="text-align:right;color:#0f172a;font-weight:700;padding:2px 0">${esc(COMPANY.bank.account)}</td></tr><tr><td style="color:#94a3b8;font-weight:600;padding:2px 0">Sort Code</td><td style="text-align:right;color:#0f172a;font-weight:700;padding:2px 0">${esc(COMPANY.bank.sortCode)}</td></tr></table></div></td>
     </tr></table>
-    <div style="position:absolute;bottom:32px;left:36px;right:36px;text-align:center;padding-top:16px;border-top:1px solid #f1f5f9;font-size:10px;color:#94a3b8;line-height:1.6">${esc(COMPANY.name)} · ${esc(COMPANY.tradingAs)} · VAT Reg: ${esc(COMPANY.vat)} · Co. No: ${esc(COMPANY.companyNo)}<br>Thank you for your business. Please pay within 30 days of invoice date.</div>
+    <div style="position:absolute;bottom:32px;left:36px;right:36px;text-align:center;padding-top:16px;border-top:1px solid #f1f5f9;font-size:10px;color:#94a3b8;line-height:1.6">${esc(COMPANY.name)} · ${esc(COMPANY.tradingAs)} · VAT Reg: ${esc(COMPANY.vat)} · Co. No: ${esc(COMPANY.companyNo)}<br>Thank you for your business.</div>
   </div>`;
 }
 
