@@ -1746,21 +1746,21 @@ async function _cbLogPriceChange(itemType, itemId, oldPrice, newPrice) {
   }
 
   async function _cbFetchPriceHistoryMap(nlIds, replIds) {
+    // batches of 150 ids keep each request short (a long list in one URL can be rejected)
     const map = {};
-    try {
-      if (nlIds.length) {
-        const { data } = await sb.from('cb_price_history')
-          .select('item_id,price,changed_at').eq('item_type','nl').in('item_id', nlIds)
-          .order('changed_at', { ascending:true });
-        (data||[]).forEach(r => { const k='nl::'+r.item_id; (map[k]=map[k]||[]).push(r); });
+    const pull = async (type, ids) => {
+      const uniq = [...new Set((ids||[]).filter(Boolean))];
+      for (let i = 0; i < uniq.length; i += 150) {
+        const { data, error } = await sb.from('cb_price_history')
+          .select('item_id,price,changed_at').eq('item_type', type).in('item_id', uniq.slice(i, i + 150))
+          .order('changed_at', { ascending:true }).range(0, 4999);
+        if (error) { console.warn('CB price history fetch:', error); continue; }
+        (data||[]).forEach(r => { const k = type + '::' + r.item_id; (map[k] = map[k] || []).push(r); });
       }
-      if (replIds.length) {
-        const { data } = await sb.from('cb_price_history')
-          .select('item_id,price,changed_at').eq('item_type','repl').in('item_id', replIds)
-          .order('changed_at', { ascending:true });
-        (data||[]).forEach(r => { const k='repl::'+r.item_id; (map[k]=map[k]||[]).push(r); });
-      }
-    } catch(e) { console.warn('CB price history bulk fetch:', e); }
+    };
+    try { await Promise.all([pull('nl', nlIds), pull('repl', replIds)]); }
+    catch(e) { console.warn('CB price history bulk fetch:', e); }
+    Object.values(map).forEach(a => a.sort((x, y) => String(x.changed_at).localeCompare(String(y.changed_at))));
     return map;
   }
 
@@ -3568,7 +3568,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
     let nl = [], repl = [];
     if (mode === 'purchased') {
       [nl, repl] = await Promise.all([
-        dlFetchAll(() => sb.from('sourcing').select(DL_NL_COLS + ',qty_purchased,purchased_at').eq('approved', true).eq('purchased', true).order('purchased_at', { ascending:false, nullsFirst:false })),
+        dlFetchAll(() => sb.from('sourcing').select(DL_NL_COLS + ',qty_purchased,purchased_at').eq('purchased', true).order('purchased_at', { ascending:false, nullsFirst:false })),
         dlFetchAll(() => sb.from('replenishment_purchases').select('id,' + DL_REPL_COLS).order('actioned_at', { ascending:false, nullsFirst:false })),
       ]);
     } else {
@@ -3595,7 +3595,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
       if (isNL) cost = parseFloat(p.cost_of_unit) || 0;
       else if (mode === 'purchased') cost = h.length ? (parseFloat(h[h.length-1].price) || 0) : _cbReplDisplayCost(p);
       else { const t = replCost[p.sku]; cost = (t != null && !isNaN(t)) ? parseFloat(t) : _cbReplDisplayCost(p); }
-      const qty = isNL ? (parseFloat(p.unit_quantity) || 0) : (parseInt(p.order_qty) || 0);
+      const qty = isNL ? ((mode === 'purchased' ? parseFloat(p.qty_purchased) : 0) || parseFloat(p.unit_quantity) || 0) : (parseInt(p.order_qty) || 0);
       const orig = isNL ? null : (parseFloat(p.cost_price) || 0);
       const trend = _cbPriceTrend(h, cost, orig);
       const oc = parseFloat(p.original_cost_price), cp = parseFloat(p.cost_price);
@@ -4005,51 +4005,58 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
     const s = _dl, mode = s.mode, isPur = mode === 'purchased', list = s.layout === 'list', byWeek = s.layout === 'week';
     const title = { tobuy: 'To Purchase', inquire: 'Inquire List', purchased: 'Purchase Summary' }[mode];
     const showSup = list || byWeek;
-    const costCell = it => it.trend.color ? `<span style="color:${it.trend.color};font-weight:700;">${it.trend.arrow} ${fmtGBP(it.cost)}</span>` : fmtGBP(it.cost);
-    const num = v => (v != null && v !== '') ? Number(v).toLocaleString('en-GB') : '—';
-    const histStr = it => it.hist.length ? it.hist.map(h => `${fmtDate(h.changed_at)}: ${fmtGBP(h.price)}`).join(' → ') : '—';
-    const cols = (kind) => {
-      const c = [['EAN', 9], ['Product', 22]];
-      if (list) c.push(['Type', 7]);
-      if (showSup) c.push(['Supplier', 10]);
-      c.push(['Added to basket', 8]);
-      if (isPur) c.push(['When purchased', 8]); else c.push(['Days in basket', 6]);
-      c.push(['Qty', 5, 1], ['Case price', 6, 1], ['Order cases', 6, 1]);
-      if (isPur && (kind === 'repl' || list)) c.push(['Orig. cost', 6, 1]);
-      c.push([isPur ? 'Unit cost' : 'Unit cost', 7, 1], ['Total', 7, 1]);
-      if (isPur) c.push(['Price history', 14]); else c.push(['Submitted', 6], ['Stock', 7]);
+    const has = v => v != null && v !== '' && !(typeof v === 'number' && isNaN(v));
+    const dShort = d => { if (!d) return '—'; const x = new Date(d); return isNaN(x) ? '—' : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' }); };
+    const money = v => has(v) && !isNaN(parseFloat(v)) ? fmtGBP(v) : '—';
+    const costCell = it => it.trend.color ? `<span class="tr" style="color:${it.trend.color}">${it.trend.arrow}</span>${fmtGBP(it.cost)}` : fmtGBP(it.cost);
+    // price history: newest three moves, each kept on one line
+    const histCell = it => {
+      if (!it.hist.length) return '<span class="muted">—</span>';
+      const h = it.hist.slice(-3), more = it.hist.length - h.length;
+      return (more ? `<span class="muted">+${more} earlier · </span>` : '') + h.map(x => `<span class="hp">${fmtGBP(x.price)} <small>${dShort(x.changed_at)}</small></span>`).join('<span class="ar">→</span>');
+    };
+    // each column: [header, cell(it), test(it) — the column is dropped when no line in the table has a value, class]
+    const colDefs = kind => {
+      const c = [
+        ['EAN', it => `<span class="mono">${escH(it.ean)}</span>`, null, 'nw'],
+        ['Product', it => escH(it.name), null, 'prod'],
+      ];
+      if (list) c.push(['Type', it => it.kind === 'nl' ? 'New line' : 'Replen.', null, 'nw']);
+      if (showSup) c.push(['Supplier', it => escH(dlSupLabel(it.supplier)), null, 'sup']);
+      c.push(['Added', it => dShort(it.added), it => !!it.added, 'nw']);
+      if (isPur) c.push(['Bought', it => dShort(it.purchasedAt), it => !!it.purchasedAt, 'nw']);
+      else c.push(['In basket', it => it.ageDays != null ? it.ageDays + 'd' : '—', it => it.ageDays != null, 'r nw']);
+      c.push(['Qty', it => it.qty.toLocaleString('en-GB'), null, 'r nw']);
+      c.push(['Case price', it => money(it.caseP), it => has(it.caseP), 'r nw']);
+      c.push(['Cases', it => has(it.cases) ? Number(it.cases).toLocaleString('en-GB') : '—', it => has(it.cases), 'r nw']);
+      if (isPur) c.push(['Orig. cost', it => it.kind === 'repl' && it.orig > 0 ? `<span class="muted">${fmtGBP(it.orig)}</span>` : '—', it => it.kind === 'repl' && it.orig > 0, 'r nw']);
+      c.push(['Unit cost', costCell, null, 'r nw']);
+      c.push(['Total', it => fmtGBP(it.total), null, 'r nw b']);
+      if (isPur) c.push(['Price history', histCell, it => it.hist.length > 0, 'hist']);
+      else {
+        c.push(['Submitted', it => it.submitted ? '<span class="ok">✓ Yes</span>' : '<span class="muted">—</span>', it => it.submitted, 'nw']);
+        c.push(['Stock', it => it.kind === 'repl' && it.daysLeft != null ? `<span class="${it.urgent ? 'urg' : ''}">${it.urgent ? '🔥 ' : ''}${Math.round(it.daysLeft)}d left</span>` : '<span class="muted">—</span>', it => it.kind === 'repl' && it.daysLeft != null, 'nw']);
+      }
       return c;
     };
-    const row = (it) => {
-      const cells = [`<td class="mono">${escH(it.ean)}</td>`, `<td>${escH(it.name)}</td>`];
-      if (list) cells.push(`<td>${it.kind === 'nl' ? 'New line' : 'Replen.'}</td>`);
-      if (showSup) cells.push(`<td>${escH(dlSupLabel(it.supplier))}</td>`);
-      cells.push(`<td>${fmtDate(it.added)}</td>`);
-      if (isPur) cells.push(`<td>${fmtDate(it.purchasedAt)}</td>`); else cells.push(`<td class="r">${it.ageDays != null ? it.ageDays + 'd' : '—'}</td>`);
-      cells.push(`<td class="r">${it.qty.toLocaleString('en-GB')}</td>`, `<td class="r">${it.caseP != null && it.caseP !== '' ? fmtGBP(it.caseP) : '—'}</td>`, `<td class="r">${num(it.cases)}</td>`);
-      if (isPur && (it.kind === 'repl' || list)) cells.push(`<td class="r muted">${it.kind === 'repl' && it.orig > 0 ? fmtGBP(it.orig) : '—'}</td>`);
-      cells.push(`<td class="r">${costCell(it)}</td>`, `<td class="r b">${fmtGBP(it.total)}</td>`);
-      if (isPur) cells.push(`<td class="hist">${escH(histStr(it))}</td>`);
-      else cells.push(`<td>${it.submitted ? '<span class="ok">✓ Yes</span>' : '<span class="muted">—</span>'}</td>`,
-        `<td>${it.kind === 'repl' && it.daysLeft != null ? `<span class="${it.urgent ? 'urg' : ''}">${it.urgent ? '🔥 ' : ''}${Math.round(it.daysLeft)}d left</span>` : '<span class="muted">—</span>'}</td>`);
-      return `<tr>${cells.join('')}</tr>`;
-    };
     const table = (items, kind) => {
-      const c = cols(kind);
-      return `<table><colgroup>${c.map(x => `<col style="width:${x[1]}%">`).join('')}</colgroup><thead><tr>${c.map(x => `<th${x[2] ? ' class="r"' : ''}>${x[0]}</th>`).join('')}</tr></thead><tbody>${items.map(row).join('')}</tbody></table>`;
+      const c = colDefs(kind).filter(([, , test]) => !test || items.some(test));
+      return `<table><thead><tr>${c.map(([h, , , cls]) => `<th class="${cls}">${h}</th>`).join('')}</tr></thead><tbody>${items.map(it => `<tr>${c.map(([, cell, , cls]) => `<td class="${cls}">${cell(it)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
     };
     const sum = a => a.reduce((t, i) => t + i.total, 0);
+    const units = a => a.reduce((t, i) => t + i.qty, 0);
     const kindBlocks = items => {
       const nl = items.filter(i => i.kind === 'nl'), rp = items.filter(i => i.kind === 'repl');
-      return (nl.length ? `<h3>New lines (${nl.length}) — ${fmtGBP(sum(nl))}</h3>${table(nl, 'nl')}` : '')
-           + (rp.length ? `<h3>Replenishments (${rp.length}) — ${fmtGBP(sum(rp))}</h3>${table(rp, 'repl')}` : '');
+      return (nl.length ? `<h3><span>New lines · ${nl.length}</span><span>${fmtGBP(sum(nl))}</span></h3>${table(nl, 'nl')}` : '')
+           + (rp.length ? `<h3><span>Replenishments · ${rp.length}</span><span>${fmtGBP(sum(rp))}</span></h3>${table(rp, 'repl')}` : '');
     };
+    const groupHead = (name, items, extra) => `<h2><span class="gn">${name}${extra || ''}</span><span class="gm">${items.length} line${items.length !== 1 ? 's' : ''} · ${dlNum(units(items))} units · <b>${fmtGBP(sum(items))}</b></span></h2>`;
     let sections = '';
     if (list) {
       sections = table([...res].sort((a, b) => dlSupLabel(a.supplier).localeCompare(dlSupLabel(b.supplier)) || b.total - a.total), 'all');
     } else if (byWeek) {
       const g = {}; res.forEach(i => { const k = i.purchasedAt ? dlYmd(dlMonday(new Date(i.purchasedAt))) : ''; (g[k] = g[k] || []).push(i); });
-      Object.keys(g).sort().reverse().forEach(k => { sections += `<h2><span>${k ? 'Week commencing ' + fmtDate(k) : 'No date'}</span><span>${fmtGBP(sum(g[k]))}</span></h2>${kindBlocks(g[k])}`; });
+      Object.keys(g).sort().reverse().forEach(k => { sections += `<section>${groupHead(k ? 'Week commencing ' + fmtDate(k) : 'No date', g[k])}${kindBlocks(g[k])}</section>`; });
     } else {
       const g = {}; res.forEach(i => (g[i.supplier] = g[i.supplier] || []).push(i));
       Object.keys(g).sort((a, b) => !a ? 1 : !b ? -1 : sum(g[b]) - sum(g[a])).forEach(k => {
@@ -4059,51 +4066,67 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
           if (m.status === 'met') moq = `<em class="moq met">MOQ met · ${fmtGBP(m.value)} / ${fmtGBP(m.moq)}</em>`;
           else if (m.status === 'close' || m.status === 'far') moq = `<em class="moq ${m.status}">${m.pct}% of MOQ · ${fmtGBP(m.togo)} to go</em>`;
         }
-        sections += `<h2><span>${escH(dlSupLabel(k))} ${moq}</span><span>${fmtGBP(sum(g[k]))}</span></h2>${kindBlocks(g[k])}`;
+        sections += `<section>${groupHead(escH(dlSupLabel(k)), g[k], moq)}${kindBlocks(g[k])}</section>`;
       });
     }
     const nl = res.filter(i => i.kind === 'nl'), rp = res.filter(i => i.kind === 'repl');
     const filt = dlFilterSummary();
     const gen = fmtDateTime(new Date().toISOString());
+    const supN = new Set(res.map(i => i.supplier)).size;
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title} — ${escH(filt[0] || 'Pharm & Dom')}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Inter',Arial,sans-serif;font-size:11px;color:#0f172a;background:#fff;padding:32px}
-.bar{display:flex;align-items:center;gap:10px;margin-bottom:18px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#475569}
-.bar button{margin-left:auto;padding:8px 16px;border:none;border-radius:9px;background:#2563eb;color:#fff;font-weight:700;font-size:12.5px;cursor:pointer}
-.brand{display:flex;align-items:center;gap:12px;margin-bottom:22px;padding-bottom:16px;border-bottom:2px solid #0f172a}.brand img{height:36px;object-fit:contain}
-.brand-name{font-size:18px;font-weight:800;letter-spacing:-.5px}.brand-sub{font-size:11px;color:#64748b}
-h1{font-size:17px;font-weight:800;margin-bottom:6px}.filters{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:18px}
-.filters span{background:#eff6ff;color:#1d4ed8;border-radius:999px;padding:3px 9px;font-size:10.5px;font-weight:600}
-.chips{display:flex;gap:10px;margin-bottom:22px;flex-wrap:wrap}.chip{background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;padding:9px 13px}
-.chip-l{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;margin-bottom:3px}.chip-v{font-size:15px;font-weight:800}.chip-v.g{color:#15803d}
-h2{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13.5px;font-weight:800;color:#0f172a;margin:26px 0 8px;padding-top:14px;border-top:2px solid #0f172a}
-h2 em{font-style:normal;font-size:10px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+@page{size:A4 landscape;margin:11mm 10mm 12mm}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter',Arial,sans-serif;font-size:10px;line-height:1.35;color:#0f172a;background:#fff;padding:28px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bar{display:flex;align-items:center;gap:10px;margin-bottom:20px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#475569}
+.bar button{margin-left:auto;padding:8px 16px;border:none;border-radius:9px;background:#2563eb;color:#fff;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding-bottom:12px;border-bottom:2px solid #0f172a;margin-bottom:12px}
+.brand{display:flex;align-items:center;gap:10px}.brand img{height:30px;object-fit:contain}
+.brand-name{font-size:15px;font-weight:800;letter-spacing:-.3px}.brand-sub{font-size:10px;color:#64748b}
+.top h1{font-size:18px;font-weight:800;letter-spacing:-.4px;text-align:right}.top .gen{font-size:9.5px;color:#94a3b8;text-align:right;margin-top:2px}
+.filters{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
+.filters span{background:#eff6ff;color:#1d4ed8;border-radius:999px;padding:3px 9px;font-size:9.5px;font-weight:600}
+.chips{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:18px}
+.chip{background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;padding:8px 12px}
+.chip-l{font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;margin-bottom:2px}.chip-v{font-size:14px;font-weight:800;white-space:nowrap}.chip-v small{font-size:10px;font-weight:600;color:#64748b;margin-left:4px}.chip-v.g{color:#15803d}
+section{margin-top:18px}
+h2{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:12.5px;font-weight:800;padding:8px 0 6px;border-top:2px solid #0f172a;break-after:avoid;page-break-after:avoid}
+h2 .gm{font-size:10px;font-weight:600;color:#64748b;white-space:nowrap}h2 .gm b{color:#0f172a;font-size:12px;font-weight:800;margin-left:2px}
+h2 em{font-style:normal;font-size:9px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:1px}
 em.met{background:#dcfce7;color:#15803d}em.close{background:#fef3c7;color:#b45309}em.far{background:#fee2e2;color:#b91c1c}
-h3{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#64748b;margin:12px 0 6px}
-table{width:100%;border-collapse:collapse;margin-bottom:14px;table-layout:fixed}
-th{background:#f8fafc;padding:7px 8px;text-align:left;font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#64748b;border-bottom:2px solid #e2e8f0}
-td{padding:6px 8px;border-bottom:1px solid #f1f5f9;font-size:10.5px;word-break:break-word;vertical-align:top}
-tr:nth-child(even) td{background:#f8fafc}.r{text-align:right}.b{font-weight:700}.mono{font-family:monospace;font-size:9.5px}.muted{color:#94a3b8}
-.hist{font-size:9px;color:#475569}.ok{color:#15803d;font-weight:700}.urg{color:#b91c1c;font-weight:700}
-.grand{margin-top:20px;padding:14px 16px;background:#0f172a;border-radius:10px;display:flex;justify-content:space-between;align-items:center;color:#fff}
-.grand span:first-child{color:rgba(255,255,255,.65);font-size:11px;font-weight:600}.grand span:last-child{font-size:18px;font-weight:800}
-.foot{margin-top:28px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:10px;color:#94a3b8;display:flex;justify-content:space-between}
-@media print{.bar{display:none}body{padding:12px}tr:nth-child(even) td,.grand,.filters span,h2 em{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+h3{display:flex;justify-content:space-between;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#64748b;margin:10px 0 4px;break-after:avoid;page-break-after:avoid}
+table{width:100%;border-collapse:collapse;margin-bottom:8px}
+thead{display:table-header-group}
+tr{break-inside:avoid;page-break-inside:avoid}
+th{background:#f1f5f9;padding:6px 7px;text-align:left;font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#64748b;border-bottom:1.5px solid #e2e8f0;white-space:nowrap}
+td{padding:5px 7px;border-bottom:1px solid #f1f5f9;font-size:9.5px;vertical-align:middle}
+tbody tr:nth-child(even) td{background:#fafbfc}
+.r{text-align:right}.b{font-weight:700}.nw{white-space:nowrap}
+.prod{width:34%;min-width:180px}.sup{max-width:120px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9px;letter-spacing:.2px}
+.muted{color:#94a3b8}.ok{color:#15803d;font-weight:700}.urg{color:#b91c1c;font-weight:700}
+.tr{font-size:7.5px;margin-right:3px;vertical-align:1px}
+.hist{font-size:8.5px;color:#475569;min-width:150px}.hp{white-space:nowrap}.hp small{font-size:7.5px;color:#94a3b8}.ar{color:#cbd5e1;margin:0 4px}
+.grand{margin-top:18px;padding:12px 16px;background:#0f172a;border-radius:10px;display:flex;justify-content:space-between;align-items:center;color:#fff;break-inside:avoid}
+.grand span:first-child{color:rgba(255,255,255,.65);font-size:10.5px;font-weight:600}.grand span:last-child{font-size:17px;font-weight:800}
+.foot{margin-top:20px;padding-top:8px;border-top:1px solid #e2e8f0;font-size:9px;color:#94a3b8;display:flex;justify-content:space-between}
+@media print{.bar{display:none}body{padding:0}}
 </style></head><body>
-<div class="bar">Choose <b>Save as PDF</b> as the printer to keep a copy.<button onclick="window.print()">🖨 Print / Save as PDF</button></div>
-<div class="brand"><img src="https://raw.githubusercontent.com/pharmdom/app/refs/heads/main/assets/logo_pharm_and_domestic.png" alt="" onerror="this.style.display='none'"><div><div class="brand-name">Pharm &amp; Dom</div><div class="brand-sub">Procurement · ${title}</div></div></div>
-<h1>${title}</h1>
-<div class="filters">${(filt.length ? filt : ['Everything']).map(f => `<span>${escH(f)}</span>`).join('')}<span style="background:#f1f5f9;color:#64748b">Generated ${gen}</span></div>
+<div class="bar">A4 landscape · choose <b>Save as PDF</b> as the printer to keep a copy.<button onclick="window.print()">🖨 Print / Save as PDF</button></div>
+<div class="top"><div class="brand"><img src="https://raw.githubusercontent.com/pharmdom/app/refs/heads/main/assets/logo_pharm_and_domestic.png" alt="" onerror="this.style.display='none'"><div><div class="brand-name">Pharm &amp; Dom</div><div class="brand-sub">Procurement</div></div></div>
+  <div><h1>${title}</h1><div class="gen">Generated ${gen}</div></div></div>
+<div class="filters">${(filt.length ? filt : ['Everything']).map(f => `<span>${escH(f)}</span>`).join('')}</div>
 <div class="chips">
-  <div class="chip"><div class="chip-l">Lines</div><div class="chip-v">${res.length}</div></div>
-  <div class="chip"><div class="chip-l">New lines</div><div class="chip-v">${nl.length} · ${fmtGBP(sum(nl))}</div></div>
-  <div class="chip"><div class="chip-l">Replenishments</div><div class="chip-v">${rp.length} · ${fmtGBP(sum(rp))}</div></div>
-  <div class="chip"><div class="chip-l">Units</div><div class="chip-v">${dlNum(res.reduce((t, i) => t + i.qty, 0))}</div></div>
+  <div class="chip"><div class="chip-l">Lines</div><div class="chip-v">${res.length}<small>${supN} supplier${supN !== 1 ? 's' : ''}</small></div></div>
+  <div class="chip"><div class="chip-l">New lines</div><div class="chip-v">${fmtGBP(sum(nl))}<small>${nl.length}</small></div></div>
+  <div class="chip"><div class="chip-l">Replenishments</div><div class="chip-v">${fmtGBP(sum(rp))}<small>${rp.length}</small></div></div>
+  <div class="chip"><div class="chip-l">Units</div><div class="chip-v">${dlNum(units(res))}</div></div>
   <div class="chip"><div class="chip-l">Total</div><div class="chip-v g">${fmtGBP(sum(res))}</div></div>
 </div>
 ${sections}
-<div class="grand"><span>Grand total · ${res.length} line${res.length !== 1 ? 's' : ''}</span><span>${fmtGBP(sum(res))}</span></div>
-<div class="foot"><span>Pharm &amp; Dom · Internal use only</span><span>Generated ${gen}</span></div>
+<div class="grand"><span>Grand total · ${res.length} line${res.length !== 1 ? 's' : ''} · ${dlNum(units(res))} units</span><span>${fmtGBP(sum(res))}</span></div>
+<div class="foot"><span>Pharm &amp; Dom · Internal use only</span><span>${title} · generated ${gen}</span></div>
 </body></html>`;
     const win = window.open('', '_blank');
     if (!win) { _cbToast('Allow pop-ups for this site to open the report', 'error'); return; }
