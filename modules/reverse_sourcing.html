@@ -63,12 +63,29 @@
 .rs-htitle { display: flex; align-items: center; gap: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px; font-weight: 700; color: #fff; letter-spacing: .5px; padding-right: 40px; }
 .rs-htitle a { display: inline-flex; align-items: center; gap: 4px; font-family: 'Inter', system-ui, sans-serif; font-size: 11.5px; font-weight: 600; letter-spacing: 0; color: #93c5fd; text-decoration: none; }
 .rs-htitle a svg { width: 12px; height: 12px; }
-.rs-hmeta { font-size: 12px; color: rgba(255,255,255,.45); margin: 4px 0 14px; }
-.rs-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
-.rs-kpi { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 9px 10px; }
-.rs-kpi span { display: block; font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: rgba(255,255,255,.45); margin-bottom: 6px; line-height: 1.3; }
-.rs-kpi b { font-size: 15px; font-weight: 700; color: #fff; }
-.rs-kpi b.y { color: #4ade80; } .rs-kpi b.n { color: #f87171; } .rs-kpi b.u { color: rgba(255,255,255,.35); }
+.rs-hmeta { font-size: 12px; color: rgba(255,255,255,.45); margin: 4px 0 0; }
+.rs-tabs { display: flex; gap: 4px; padding: 0 22px; border-bottom: 1px solid #e2e8f0; flex-shrink: 0; background: #fff; }
+.rs-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px; border: none; background: none; font: inherit; font-size: 13px; font-weight: 600; color: #64748b; cursor: pointer; }
+.rs-tab svg { width: 14px; height: 14px; }
+.rs-tab:hover { color: #0f172a; }
+.rs-tab.on { color: #2563eb; }
+.rs-tab.on::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: #2563eb; }
+.rs-tab-n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.rs-tab.on .rs-tab-n { background: #dbeafe; color: #1d4ed8; }
+.rs-checks { border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; margin-bottom: 20px; }
+.rs-check { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+.rs-check:last-child { border-bottom: none; }
+.rs-check > span { color: #334155; font-weight: 500; }
+.rs-yn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid; }
+.rs-yn svg { width: 12px; height: 12px; stroke-width: 3; }
+.rs-yn.y { background: #f0fdf4; border-color: #bbf7d0; color: #15803d; }
+.rs-yn.n { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.rs-yn.u { background: #f8fafc; border-color: #e2e8f0; color: #94a3b8; }
+.rs-price { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0f172a; }
+.rs-info { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rs-info div { padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #f1f5f9; }
+.rs-info span { display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: #94a3b8; margin-bottom: 4px; }
+.rs-info b { font-size: 13px; font-weight: 600; color: #0f172a; }
 .rs-body { flex: 1; overflow-y: auto; padding: 18px 22px; }
 .rs-sec { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .5px; margin: 0 0 10px; display: flex; align-items: center; gap: 6px; }
 .rs-sec svg { width: 13px; height: 13px; }
@@ -131,7 +148,7 @@
     gavel: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   };
   const ST = { 'Need approval': 'need', 'Approved': 'ok', 'Rejected': 'no' };
-  let rows = [], filter = 'all', openId = null;
+  let rows = [], filter = 'all', openId = null, tab = 'overview';
 
   const me = () => { const u = window.currentUser || {}; return ((u.firstName || '') + ' ' + (u.lastName || '')).trim() || 'Unknown'; };
   const fmtWhen = iso => { const d = new Date(iso); if (isNaN(d)) return { d: '—', t: '' };
@@ -139,7 +156,7 @@
   const money = n => n == null ? null : '£' + Number(n).toFixed(2);
   const range = r => { const a = money(r.price_min), b = money(r.price_max); return a && b ? `${a} – ${b}` : a ? `from ${a}` : b ? `up to ${b}` : null; };
   const tick = v => v === true ? `<span class="rs-tick y" title="Yes">${ic(I.ok)}</span>` : v === false ? `<span class="rs-tick n" title="No">${ic(I.no)}</span>` : `<span class="rs-tick u" title="Not answered">—</span>`;
-  const yn = v => v === true ? '<b class="y">Yes</b>' : v === false ? '<b class="n">No</b>' : '<b class="u">—</b>';
+  const yn = v => v === true ? `<span class="rs-yn y">${ic(I.ok)}Yes</span>` : v === false ? `<span class="rs-yn n">${ic(I.no)}No</span>` : '<span class="rs-yn u">Not answered</span>';
   function toast(msg, bad) { const t = $('rsToast'); if (!t) return; t.textContent = msg; t.className = 'rs-toast show' + (bad ? ' err' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => t.className = 'rs-toast', 2600); }
 
   async function load() {
@@ -190,22 +207,27 @@
         <span class="rs-hbadge ${cls}">${esc(r.status)}</span>
         <div class="rs-htitle">${esc(r.asin)}<a href="https://www.amazon.co.uk/dp/${encodeURIComponent(r.asin)}" target="_blank" rel="noopener">${ic(I.ext)}Amazon</a></div>
         <div class="rs-hmeta">Added by ${esc(r.added_by || 'Unknown')} · ${esc(w.d)}, ${esc(w.t)}</div>
-        <div class="rs-kpis">
-          <div class="rs-kpi"><span>No Amazon on the ASIN</span>${yn(r.no_amazon)}</div>
-          <div class="rs-kpi"><span>5 or less offers</span>${yn(r.offers_5_or_less)}</div>
-          <div class="rs-kpi"><span>50+ sales a month</span>${yn(r.sales_50_plus)}</div>
-          <div class="rs-kpi"><span>Good price range</span><b${rg ? '' : ' class="u"'}>${esc(rg || '—')}</b></div>
-        </div>
+      </div>
+      <div class="rs-tabs">
+        <button type="button" class="rs-tab${tab === 'overview' ? ' on' : ''}" data-tab="overview">${ic(I.all)}Overview</button>
+        <button type="button" class="rs-tab${tab === 'notes' ? ' on' : ''}" data-tab="notes">${ic(I.note)}Notes<span class="rs-tab-n">${notes.length}</span></button>
       </div>
       <div class="rs-body">
+        ${tab === 'overview' ? `
         ${r.status !== 'Need approval' ? `<div class="rs-decision ${cls}">${ic(r.status === 'Approved' ? I.ok : I.no)}<span><b>${esc(r.status)}</b>${r.decided_by ? ` by ${esc(r.decided_by)}` : ''}${dec ? ` · ${esc(dec.d)}, ${esc(dec.t)}` : ''}</span><button type="button" class="rs-undo" data-a="undo">Undo</button></div>` : ''}
-        <div class="rs-sec">${ic(I.note)}Notes${notes.length ? ` · ${notes.length}` : ''}</div>
+        <div class="rs-sec">${ic(I.gavel)}Checks</div>
+        <div class="rs-checks">
+          <div class="rs-check"><span>No Amazon on the ASIN</span>${yn(r.no_amazon)}</div>
+          <div class="rs-check"><span>5 or less offers</span>${yn(r.offers_5_or_less)}</div>
+          <div class="rs-check"><span>50+ sales a month</span>${yn(r.sales_50_plus)}</div>
+          <div class="rs-check"><span>Good price range</span>${rg ? `<span class="rs-price">${esc(rg)}</span>` : '<span class="rs-yn u">Not given</span>'}</div>
+        </div>` : `
         ${notes.length ? notes.map(n => { const t = fmtWhen(n.created_at); return `<div class="rs-note"><div class="rs-note-h"><b>${esc(n.author_name || 'Unknown')}</b><span>${esc(t.d)}, ${esc(t.t)}</span></div><p>${esc(n.text)}</p></div>`; }).join('') : '<div class="rs-nonotes">No notes yet.</div>'}
-        <div class="rs-add"><textarea id="rsNoteTxt" placeholder="Add a note…">${esc(keep)}</textarea><div class="rs-add-row"><button type="button" class="rs-btn dark" data-a="note">Save note</button></div></div>
+        <div class="rs-add"><textarea id="rsNoteTxt" placeholder="Add a note…">${esc(keep)}</textarea><div class="rs-add-row"><button type="button" class="rs-btn dark" data-a="note">Save note</button></div></div>`}
       </div>
       ${r.status === 'Need approval' ? `<div class="rs-dfoot"><button type="button" class="rs-btn no" data-a="Rejected">${ic(I.no)}Reject</button><button type="button" class="rs-btn ok" data-a="Approved">${ic(I.ok)}Approve</button></div>` : ''}`;
   }
-  function openDrawer(id) { openId = id; renderDrawer(); $('rsOv').classList.add('open'); $('rsDr').classList.add('open'); render(); }
+  function openDrawer(id) { if (id !== openId) tab = 'overview'; openId = id; renderDrawer(); $('rsOv').classList.add('open'); $('rsDr').classList.add('open'); render(); }
   function closeDrawer() { openId = null; $('rsOv')?.classList.remove('open'); $('rsDr')?.classList.remove('open'); if ($('rsPage')) render(); }
 
   async function decide(status, btn) {
@@ -232,7 +254,7 @@
   $('rsSearch').addEventListener('input', render);
   $('rsList').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) openDrawer(tr.dataset.id); });
   $('rsOv').addEventListener('click', closeDrawer);
-  $('rsDr').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
+  $('rsDr').addEventListener('click', e => { const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; renderDrawer(); if (tab === 'notes') $('rsNoteTxt')?.focus(); return; } const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
     if (a === 'close') closeDrawer(); else if (a === 'note') saveNote(b); else if (a === 'undo') decide('Need approval', b); else decide(a, b); });
   if (window._rsKey) document.removeEventListener('keydown', window._rsKey);
   window._rsKey = e => { if (e.key === 'Escape' && openId) closeDrawer(); };
