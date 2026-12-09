@@ -169,6 +169,8 @@
   }
   .cb-card:hover { box-shadow: 0 3px 10px rgba(0,0,0,.08); border-color: #bfdbfe; }
   .cb-card.inquire-card { border-color: #fde68a; background: #fffbeb; }
+  .cb-test-tag { display:inline-block; font-size:9px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:#b45309; background:#fef3c7; border:1px solid #fde68a; border-radius:5px; padding:0 5px; margin-right:5px; vertical-align:1px; }
+  .cb-card:has(.cb-test-tag) { border-style:dashed; }
   /* PO request bulk select (No Supplier column) */
   .cb-po-av { position: relative; flex-shrink: 0; width: 36px; height: 36px; }
   .cb-po-check { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255,255,255,.92); border: 1.5px solid #cbd5e1; opacity: 0; transition: opacity .12s, background .12s, border-color .12s; cursor: pointer; }
@@ -1539,7 +1541,12 @@ function _debounce(fn, wait) {
      Live replenishment lines come from the Replenishments page's table (replen2_skus).
      Every row carries _t = the table it came from, so edits always go back to the right place. */
   const CB_REPL_LIVE = ['replen2_skus'];
-  const CB_REPL_NOTES = { replen2_skus:'replen2_notes' };
+  /* TEST (Replenishments upgrade on the Test page): its Basket lines are shown here with a "Test" tag
+     but never counted — not in totals, supplier values, MOQ, tab counts, downloads or PO requests.
+     When the upgrade goes live it writes to replen2_skus and this table is dropped from here. */
+  const CB_REPL_TEST = 'test_replen2_skus';
+  const CB_REPL_NOTES = { replen2_skus:'replen2_notes', test_replen2_skus:'test_replen2_notes' };
+  const _cbIsTest = p => !!(p && p._t === CB_REPL_TEST);
   const _cbReplSrc = {};
   function _cbTagRepl(rows, t, remember) { (rows||[]).forEach(r => { r._t = t; if (remember!==false && r.sku) _cbReplSrc[r.sku] = t; }); return rows||[]; }
   function _cbHistSrc(r) { return 'replen2_skus'; }
@@ -1550,9 +1557,9 @@ function _debounce(fn, wait) {
   }
   function _cbReplNotesTable(p) { return CB_REPL_NOTES[_cbLiveOf(p)] || 'replen2_notes'; }
   // Runs the same query on every live table and merges the rows (each tagged with its table)
-  async function _cbReplFromLive(build) {
-    const res = await Promise.all(CB_REPL_LIVE.map(async t => {
-      try { const { data, error } = await build(sb.from(t), t); return error ? [] : _cbTagRepl(data, t); } catch(e) { return []; }
+  async function _cbReplFromLive(build, withTest) {
+    const res = await Promise.all((withTest ? [...CB_REPL_LIVE, CB_REPL_TEST] : CB_REPL_LIVE).map(async t => {
+      try { const { data, error } = await build(t === CB_REPL_TEST ? sb.from(t) : sb.from(t), t); return error ? [] : _cbTagRepl(data, t, t !== CB_REPL_TEST); } catch(e) { return []; }
     }));
     return [].concat(...res);
   }
@@ -1625,12 +1632,13 @@ async function _cbFetchReplPage(pageIndex) {
     }
     // To Purchase / Inquire: the same page from each live table, merged newest first
     let done = true;
-    const rows = await _cbReplFromLive(async (q) => {
-      const res = await _cbApplyReplFilters(q.select('sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note'))
+    const rows = await _cbReplFromLive(async (q, t) => {
+      // Test table: only lines the Test page's Stage 2 put in the Basket (not its copied history)
+      const res = await _cbApplyReplFilters((t === CB_REPL_TEST ? q.select('sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note').contains('flags', ['q_yes']) : q.select('sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note')))
         .order(orderField, { ascending:false, nullsFirst:false }).range(from, to);
       if (!res.error && (res.data||[]).length >= CB_PAGE_SIZE) done = false;
       return res;
-    });
+    }, true);
     rows.sort((a,b) => new Date(b[orderField]||0) - new Date(a[orderField]||0));
     _cbReplDone = done;
     return rows;
@@ -3013,7 +3021,7 @@ await _cbFetchTotals();
     _st('cbUnits', _cbTotals.units.toLocaleString()); _show('cbUnitsWrap', _cbTotals.units > 0);
     _st('cbValue', fmtGBP(_cbTotals.value)); _show('cbValueWrap', _cbTotals.units > 0);
 
-    if (_cbTotals.count===0) {
+    if (_cbTotals.count===0 && !replens.some(_cbIsTest)) {
       const msgs = {
         tobuy:    'Approved sourcing products and replenishment basket items appear here.',
         inquire:  'Items marked for inquiry appear here.',
@@ -3060,8 +3068,9 @@ function _nlLineValue(p) { return (parseFloat(p.cost_of_unit)||0) * (parseFloat(
     supplierNames.forEach((sup, idx) => {
       const b = supplierBuckets[sup];
       const nlVal   = b.nl.reduce((s,p)=>{const c=parseFloat(p.cost_of_unit)||0;const q=parseFloat(p.unit_quantity)||0;return s+c*q;},0);
-      const replVal = b.repl.reduce((s,p)=>{const c=_cbReplCost(p);const q=parseInt(p.order_qty)||0;return s+c*q;},0);
-      const total   = b.nl.length + b.repl.length;
+      const replVal = b.repl.filter(p=>!_cbIsTest(p)).reduce((s,p)=>{const c=_cbReplCost(p);const q=parseInt(p.order_qty)||0;return s+c*q;},0);
+      const replN   = b.repl.filter(p=>!_cbIsTest(p)).length, testN = b.repl.length - replN;
+      const total   = b.nl.length + replN;
       const nlSecId = `cbSecNl_${idx}`, replSecId = `cbSecRepl_${idx}`;
 
 const supObj = _cbSupplierList.find(s=>s.name===sup);
@@ -3077,7 +3086,7 @@ const supObj = _cbSupplierList.find(s=>s.name===sup);
               ${_cbSupplierAvatar(sup)}
               <span style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escH(sup)}</span>
               </div>
-            <span style="font-size:10px;opacity:.7;flex-shrink:0;">${total} Item${total!==1?'s':''}</span>
+            <span style="font-size:10px;opacity:.7;flex-shrink:0;">${total} Item${total!==1?'s':''}${testN?` <span class="cb-test-tag" title="From the Test page — not counted">+${testN} test</span>`:''}</span>
           </div>
           ${supMoq>0 ? `<div>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;">
@@ -3091,12 +3100,12 @@ const supObj = _cbSupplierList.find(s=>s.name===sup);
         </div>
         <div class="cb-kanban-subnav">
           <button class="cb-kanban-jump nl${!b.nl.length?' disabled':''}" onclick="window.cbJumpToSection('${nlSecId}')">New Lines <span>${b.nl.length}</span></button>
-          <button class="cb-kanban-jump repl${!b.repl.length?' disabled':''}" onclick="window.cbJumpToSection('${replSecId}')">Replenishments <span>${b.repl.length}</span></button>
+          <button class="cb-kanban-jump repl${!b.repl.length?' disabled':''}" onclick="window.cbJumpToSection('${replSecId}')">Replenishments <span>${replN}</span></button>
         </div>
 <div class="cb-kanban-body" data-supplier="${escH(sup)}" onscroll="window.cbColumnScroll(this)">
           ${b.nl.length ? `<div class="cb-kanban-subheader nl" id="${nlSecId}"><span>New Lines</span><span>${b.nl.length} · ${fmtGBP(nlVal)}</span></div>
             ${_renderRevealSection(b.nl, sup+'::nl', _nlCard, isPurchased, isInquire, _cbNLDone)}` : ''}
-          ${b.repl.length ? `<div class="cb-kanban-subheader repl" id="${replSecId}"><span>Replenishments</span><span>${b.repl.length} · ${fmtGBP(replVal)}</span></div>
+          ${b.repl.length ? `<div class="cb-kanban-subheader repl" id="${replSecId}"><span>Replenishments</span><span>${replN}${testN?` (+${testN} test)`:''} · ${fmtGBP(replVal)}</span></div>
             ${_renderRevealSection(b.repl, sup+'::repl', _replCard, isPurchased, isInquire, _cbReplDone)}` : ''}
         </div>
       </div>`;
@@ -3126,7 +3135,7 @@ const _cbKanbanEl = body.querySelector('.cb-kanban');
 function _cbSupplierValue(supplierBuckets, name){
     const b = supplierBuckets[name];
     const nlVal = b.nl.reduce((s,p)=>{const c=parseFloat(p.cost_of_unit)||0;const q=parseFloat(p.unit_quantity)||0;return s+c*q;},0);
-    const replVal = b.repl.reduce((s,p)=>{const c=_cbReplCost(p);const q=parseInt(p.order_qty)||0;return s+c*q;},0);
+    const replVal = b.repl.filter(p=>!_cbIsTest(p)).reduce((s,p)=>{const c=_cbReplCost(p);const q=parseInt(p.order_qty)||0;return s+c*q;},0);
     return nlVal+replVal;
   }
 
@@ -3192,7 +3201,7 @@ function _replCard(p,isPurchased,isInquire) {
       <div style="display:flex;align-items:center;gap:9px;margin-bottom:6px;">
         ${poAble ? `<div class="cb-po-av">${_avatar(p.image_url||'', p.name, tagCls)}<label class="cb-po-check" title="Select for a PO request" onclick="event.stopPropagation()"><input type="checkbox"${poOn?' checked':''} onchange="window.cbPoToggle('${escA(poKey)}',this.checked)"><span></span></label></div>` : _avatar(p.image_url||'', p.name, tagCls)}
 <div style="flex:1;min-width:0;">
-          <div class="cb-card-name" title="${escH(p.name||'')}">${escH(p.name||'—')}</div>
+          <div class="cb-card-name" title="${escH(p.name||'')}">${_cbIsTest(p)?'<span class="cb-test-tag" title="From the Test page — not counted in any totals">Test</span>':''}${escH(p.name||'—')}</div>
           <div class="cb-card-meta">
             ${daysBadge}
             <div style="display:flex;align-items:center;gap:5px;margin-left:auto;">
@@ -4180,12 +4189,12 @@ ${sections}
 
   /* ── PO REQUEST: bulk select in "No Supplier" (To Purchase) → branded PDF ── */
   const _cbPoSel = new Map();   // key → { kind, item }
-  function _cbPoEligible(p) { return _cbTab==='tobuy' && !(p.supplier_name||'').trim(); }
+  function _cbPoEligible(p) { return _cbTab==='tobuy' && !(p.supplier_name||'').trim() && !_cbIsTest(p); }
   function _cbPoKey(kind, p) { return kind + '::' + (kind==='nl' ? p.opportunity_id : p.sku); }
   function _cbPoNoSup() {
     return [
       ..._cbLoadedNL.filter(p => !(p.supplier_name||'').trim()).map(p => ({ kind:'nl', p })),
-      ..._cbLoadedRepl.filter(p => !(p.supplier_name||'').trim()).map(p => ({ kind:'repl', p })),
+      ..._cbLoadedRepl.filter(p => !(p.supplier_name||'').trim() && !_cbIsTest(p)).map(p => ({ kind:'repl', p })),
     ];
   }
   function _cbPoUnits(kind, p) { return kind==='nl' ? (parseFloat(p.unit_quantity)||0) : (parseInt(p.order_qty)||0); }
