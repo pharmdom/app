@@ -318,7 +318,27 @@
 #rp2 .bk-item .iconbtn svg{width:12px;height:12px}
 #rp2 .bk-empty{margin:auto;text-align:center;color:var(--tx4);font-size:12.5px;line-height:1.5;padding:20px}
 #rp2 .bk-empty svg{width:28px;height:28px;display:block;margin:0 auto 8px;opacity:.5}
-/* Stage 1 card — stock runway */
+/* Stage 1 card — gauge */
+#rp2 .gz{display:flex;align-items:center;gap:16px;padding:2px 14px 14px}
+#rp2 .gz svg.ring{width:112px;height:112px;flex-shrink:0}
+#rp2 .gz .ring .trk{stroke:var(--bd2)}
+#rp2 .gz .ring .arc{stroke:#10b981;transition:stroke-dasharray .6s cubic-bezier(.2,.8,.25,1)}
+#rp2 .gz .ring .arc.warn{stroke:#f59e0b} #rp2 .gz .ring .arc.crit{stroke:#ef4444}
+#rp2 .gz .ring .big{font-size:24px;font-weight:800;fill:var(--gr);font-family:inherit;letter-spacing:-.5px}
+#rp2 .gz .ring .big.warn{fill:var(--am)} #rp2 .gz .ring .big.crit{fill:var(--rd)} #rp2 .gz .ring .big.none{fill:var(--tx3);font-size:15px}
+#rp2 .gz .ring .cap{font-size:10.5px;font-weight:600;fill:var(--tx4);font-family:inherit}
+#rp2 .gz-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+#rp2 .gz-f .l{font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--tx4)}
+#rp2 .gz-f .v{font-size:16px;font-weight:800;color:var(--tx);font-variant-numeric:tabular-nums;line-height:1.3}
+#rp2 .gz-f .v small{font-size:10.5px;font-weight:600;color:var(--tx4);margin-left:2px}
+#rp2 .gz-f .v.crit{color:var(--rd)}
+#rp2 .gz-po{border-radius:10px;padding:7px 10px;background:var(--sf2);border:1px solid var(--bd2)}
+#rp2 .gz-po .l{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--tx4);display:flex;align-items:center;gap:4px}
+#rp2 .gz-po .l svg{width:11px;height:11px}
+#rp2 .gz-po .v{font-size:13px;font-weight:700;color:var(--tx3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rp2 .gz-po.has{background:var(--inbg);border-color:var(--inbd)} #rp2 .gz-po.has .l,#rp2 .gz-po.has .v{color:var(--in)}
+#rp2 .gz-po.od{background:var(--rdbg);border-color:var(--rdbd)} #rp2 .gz-po.od .l,#rp2 .gz-po.od .v{color:var(--rd)}
+/* Stage 1 card — stock runway (not used) */
 #rp2 .rw{margin:0 12px 10px;padding:12px 14px 10px;border-radius:12px;background:linear-gradient(180deg,var(--sf2),#fff);border:1px solid var(--bd2)}
 #rp2 .rw-hero{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 #rp2 .rw-t{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tx4)}
@@ -1293,20 +1313,27 @@
       : oos ? '<div class="rw-big crit">Out of stock</div>'
       : dl == null ? '<div class="rw-big none">No recent sales</div>'
       : `<div class="rw-big ${dlCls}">${fmtN(dl, 1)}<small>day${dl === 1 ? '' : 's'}</small></div>`;
-    const kpis = `<div class="rw">
-        <div class="rw-hero">
-          <div><div class="rw-t">Stock runs out in</div>${hero}</div>
-          <div class="rw-sub">${x.current_stock != null ? `<b>${fmtN(x.current_stock)}</b> in stock` : ''}${x.daily_rate ? `<br>selling <b>${fmtN(x.daily_rate, 1)}</b>/day` : ''}</div>
+    // gauge: days left out of the COVER_DAYS cover
+    const C = 2 * Math.PI * 46, frac = oos ? 0 : dl == null ? (noData ? 0 : 1) : Math.max(0, Math.min(1, dl / H));
+    const arcLen = frac > 0 ? Math.max(4, frac * C) : 0;
+    const ringTxt = noData ? '<text x="56" y="61" text-anchor="middle" class="big none">—</text>'
+      : oos ? '<text x="56" y="54" text-anchor="middle" class="big crit" style="font-size:17px">Out of</text><text x="56" y="72" text-anchor="middle" class="big crit" style="font-size:17px">stock</text>'
+      : dl == null ? '<text x="56" y="58" text-anchor="middle" class="big none">No sales</text><text x="56" y="74" text-anchor="middle" class="cap">since purchase</text>'
+      : `<text x="56" y="59" text-anchor="middle" class="big ${dlCls}">${fmtN(dl, dl < 10 ? 1 : 0)}</text><text x="56" y="76" text-anchor="middle" class="cap">days left</text>`;
+    const poTxt = poQty > 0
+      ? `${fmtN(poQty)}${firstPo ? ' · ' + (firstPo.supplier_name ? esc(firstPo.supplier_name) + ' · ' : '') + fmtD(firstPo.expected_date) : (x.po_suppliers ? ' · ' + esc(x.po_suppliers) : '')}${myPos.length > 1 ? ' +' + (myPos.length - 1) : ''}`
+      : 'None';
+    const kpis = `<div class="gz">
+        <svg class="ring" viewBox="0 0 112 112" role="img" aria-label="${noData ? 'No stock data' : oos ? 'Out of stock' : dl == null ? 'No sales' : fmtN(dl, 1) + ' of ' + H + ' days left'}">
+          <circle class="trk" cx="56" cy="56" r="46" fill="none" stroke-width="10"/>
+          ${arcLen ? `<circle class="arc ${dlCls}" cx="56" cy="56" r="46" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="${arcLen.toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 56 56)"/>` : ''}
+          ${ringTxt}
+        </svg>
+        <div class="gz-side">
+          <div class="gz-f"><div class="l">Current stock</div><div class="v${oos ? ' crit' : ''}">${noData ? '—' : fmtN(x.current_stock) + '<small>units</small>'}</div></div>
+          <div class="gz-f"><div class="l">Selling</div><div class="v">${x.daily_rate == null ? '—' : fmtN(x.daily_rate, 2) + '<small>/ day</small>'}</div></div>
+          <div class="gz-po${poQty > 0 ? (anyOd ? ' od' : ' has') : ''}" title="${String(poSub).replace(/<[^>]+>/g, ' ').replace(/"/g, '&quot;')}"><div class="l">${IC.truck}Incoming PO${poQty > 0 && anyOd ? ' · overdue' : ''}</div><div class="v">${poTxt}</div></div>
         </div>
-        <div class="rw-track">${pin}<div class="rw-fill ${dlCls}" style="width:${fillPct}%"></div>${!oos && dl != null && dl <= H ? `<div class="rw-end" style="left:${fillPct}%" title="Stock runs out"></div>` : ''}</div>
-        <div class="rw-axis"><span>Today</span><span>${Math.round(H / 2)} days</span><span>${H} days</span></div>
-      </div>
-      <div class="rw-figs">
-        <div class="rw-fig"><div class="l">${IC.stock}Stock</div><div class="v${oos ? ' crit' : ''}">${noData ? '<span class="v none">—</span>' : fmtN(x.current_stock)}</div></div>
-        <div class="rw-fig"><div class="l">${IC.rate}Sell-through</div><div class="v">${x.daily_rate == null ? '<span class="v none">—</span>' : fmtN(x.daily_rate, 2) + '<small>/day</small>'}</div></div>
-        <div class="rw-fig po${poQty > 0 ? ' has' : ''}${poQty > 0 && anyOd ? ' od' : ''}"><div class="l">${IC.truck}Incoming PO</div>${poQty > 0
-          ? `<div class="v">${fmtN(poQty)}<small>units</small></div><div class="s" title="${String(poSub).replace(/<[^>]+>/g, ' ').replace(/"/g, '&quot;')}">${anyOd ? 'Overdue · ' : ''}${firstPo ? 'due ' + fmtD(firstPo.expected_date) + (firstPo.supplier_name ? ' · ' + esc(firstPo.supplier_name) : '') : esc(x.po_suppliers || '')}${myPos.length > 1 ? ' +' + (myPos.length - 1) : ''}</div>`
-          : '<div class="v none">None</div>'}</div>
       </div>`;
     const qb = (k, label, key) => `<button class="act ${k}${a === k ? ' cur' : ''}" title="${label} (${key})" onclick="rp2.act('${jsq(x.sku)}','${k}')">${IC[k]}${label}<span class="k">${key}</span></button>`;
     const locked = a === 'basket' || a === 'inquire' || a === 'pur';
