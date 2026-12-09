@@ -1549,9 +1549,13 @@
   }
   function renderAlloc(){
     const q = aQueue(), auto = aAuto();
-    $('rp2AllocSeg').innerHTML = `<button class="${S.aMode === '2b' ? 'on' : ''}" onclick="rp2.aMode('2b')">2b · Allocate <b>${q.length}</b></button><button class="${S.aMode === '2a' ? 'on' : ''}" onclick="rp2.aMode('2a')">2a · Auto-added <b>${auto.length}</b></button>`;
+    const inAll = aInBasket(), isAutoL = x => (x.flags || []).includes('auto_nosup');
+    $('rp2AllocSeg').innerHTML = `<button class="${S.aMode === '2b' ? 'on' : ''}" onclick="rp2.aMode('2b')">2b · Allocate <b>${inAll.filter(x => !isAutoL(x)).length}</b></button><button class="${S.aMode === '2a' ? 'on' : ''}" onclick="rp2.aMode('2a')">2a · Auto-added <b>${inAll.filter(isAutoL).length}</b></button>`;
     let idx = -1;
-    if (S.aMode === '2b') {
+    const pv = S.aPreview ? S.bySku[S.aPreview] : null;
+    if (pv) {
+      $('rp2AFocus').innerHTML = `<div class="q-stage a2">${allocCard(pv)}</div>`;
+    } else if (S.aMode === '2b') {
       idx = q.findIndex(x => x.sku === S.aCur); if (idx < 0) idx = 0;
       const x = q[idx] || null; S.aCur = x ? x.sku : null;
       const nx = q[idx + 1];
@@ -1561,8 +1565,8 @@
         <div class="a2-list">${auto.length ? auto.map(x => `<div class="a2-row">${thumb(x)}<div class="b"><div class="n" title="${esc(x.name)}">${esc(x.name)}</div><div class="m">${esc(x.ean || x.sku)} · <b>${fmtN(x.order_qty || 0)}</b> units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''} · ${esc(x.supplier_name || 'No supplier')}${x.action === 'pur' ? ' · <b>Purchased</b>' : ''}</div></div>${x.action !== 'pur' ? `<button class="btn sm" title="Take it out of the Basket and back into Qualify" onclick="rp2.undo('${jsq(x.sku)}')">${IC.undo}Remove</button>` : ''}</div>`).join('')
           : '<div class="bk-empty">Nothing auto-added yet.</div>'}</div>`;
     }
-    $('rp2AQPos').textContent = S.aMode === '2b' && q.length ? `${idx + 1} of ${q.length}` : '';
-    $('rp2APrev').style.display = $('rp2ANext').style.display = S.aMode === '2b' ? '' : 'none';
+    $('rp2AQPos').textContent = !pv && S.aMode === '2b' && q.length ? `${idx + 1} of ${q.length} to allocate` : '';
+    $('rp2APrev').style.display = $('rp2ANext').style.display = !pv && S.aMode === '2b' ? '' : 'none';
     $('rp2APrev').disabled = idx <= 0; $('rp2ANext').disabled = idx < 0 || idx >= q.length - 1;
     // right: what this stage has put in the Basket
     const isAuto = x => (x.flags || []).includes('auto_nosup');
@@ -1571,7 +1575,7 @@
     $('rp2ABkCount').textContent = `${inB.length} line${inB.length === 1 ? '' : 's'}`;
     $('rp2ABkSum').textContent = inB.length ? `${fmtN(units)} units · ${fmtGBP(value)}` : (S.aMode === '2a' ? 'Auto-added lines land here' : 'Lines you allocate land here');
     $('rp2ABkList').innerHTML = inB.length ? inB.map(x => { const auto = (x.flags || []).includes('auto_nosup');
-      return `<div class="bk-item alloc" title="${esc(x.name)}">
+      return `<div class="bk-item alloc${S.aPreview === x.sku ? ' cur' : ''}" title="Open ${esc(x.name)}" onclick="rp2.aView('${jsq(x.sku)}')">
         <div class="bk-b"><div class="bq-n">${esc(x.name)}${auto ? '<span class="tag-auto">Auto</span>' : ''}</div><div class="bq-s"><span class="bsup">${esc(x.supplier_name || 'No supplier')}</span> · ${fmtN(x.order_qty || 0)} units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''}${x.action === 'pur' ? ' · Purchased' : ''}</div></div>
         ${x.action !== 'pur' ? `<button class="iconbtn" title="${auto ? 'Remove from the Basket — back to Qualify' : 'Remove from the Basket — back to Allocate'}" onclick="event.stopPropagation();rp2.undo('${jsq(x.sku)}')">${IC.undo}</button>` : ''}
       </div>`; }).join('') : `<div class="bk-empty">${IC.basket}${S.aMode === '2a' ? 'Nothing auto-added yet.' : 'Nothing allocated to the Basket yet.'}</div>`;
@@ -1654,6 +1658,17 @@
 
     const tabs = `<div class="ctabs" role="tablist"><button class="ctab${S.aTab === 'ov' ? ' on' : ''}" onclick="rp2.aTab('ov')">Overview</button><button class="ctab${S.aTab === 'calc' ? ' on' : ''}" onclick="rp2.aTab('calc')">Calculation</button></div>`;
     const cheap = sups[0];
+    const inBk = ['basket','inquire','pur'].includes(x.action), autoL = flags.includes('auto_nosup');
+    const banner = inBk ? `<div class="fc-banner rv-ban" style="border-radius:18px 18px 0 0"><span class="pill ${x.action === 'pur' ? 'pur' : 'basket'}">${x.action === 'pur' ? 'Purchased' : 'In the Basket'}</span><span class="fb-t">${esc(x.supplier_name || 'No supplier')} · ${fmtN(x.order_qty || 0)} units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''}${autoL ? ' · auto-added' : ''}</span><button class="fb-back" onclick="rp2.aView(null)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>Back</button></div>` : '';
+    if (inBk) return `<div class="fc" id="rp2ACard">${banner}
+      <div class="fc-head">${thumb(x, 'lg')}<div style="min-width:0;flex:1"><div class="fc-name">${esc(x.name)}</div>
+        <div class="fc-meta"><span class="chip copy" title="Copy EAN" onclick="rp2.copy('${jsq(x.ean || x.sku)}')">EAN ${esc(x.ean || x.sku)}</span>${(() => { const c = x.report_cost != null ? x.report_cost : x.cost_price; return c != null && !isNaN(Number(c)) ? `<span class="chip a2-cost">Cost <b>${fmtGBP(c)}</b></span>` : ''; })()}</div>
+        <div class="a2-dates">${dates}</div></div></div>
+      <div class="ctabs" role="tablist"><button class="ctab${S.aTab === 'ov' ? ' on' : ''}" onclick="rp2.aTab('ov')">Overview</button><button class="ctab${S.aTab === 'calc' ? ' on' : ''}" onclick="rp2.aTab('calc')">Calculation</button></div>
+      <div class="a2-body" style="padding-top:10px;${S.aTab === 'ov' ? '' : 'display:none'}">${overview}</div>
+      <div class="a2-body" style="padding:12px 14px;${S.aTab === 'calc' ? '' : 'display:none'}">${isWatchOnly ? '<div class="a2-none">Not in this week\'s reports — no calculation.</div>' : calc}</div>
+      <div class="a2-acts" style="grid-template-columns:1fr 1fr">${x.action !== 'pur' ? `<button class="btn" onclick="rp2.undo('${jsq(x.sku)}')">${IC.undo}<span class="t">${autoL ? 'Remove — back to Qualify' : 'Remove — back to Allocate'}</span></button>` : '<span></span>'}<button class="btn" onclick="rp2.aView(null)"><span class="t">Back</span></button></div>
+    </div>`;
     const acts = `<div class="a2-acts">
         ${cheap ? `<button class="btn go" onclick="rp2.basket('${jsq(x.sku)}','${jsq(cheap.name)}',${cheap.cost})" title="Add to the Basket with the cheapest supplier">${IC.basket}<span class="t">Add · ${esc(cheap.name)} ${fmtGBP(cheap.cost)}</span></button>`
                 : `<button class="btn go" onclick="rp2.basket('${jsq(x.sku)}')">${IC.basket}<span class="t">Add to Basket…</span></button>`}
@@ -1731,6 +1746,7 @@
     if (before.action === 'basket' || before.action === 'inquire') Object.assign(patch, { basket_added_at:null, order_submitted:false, order_cases:null, case_price:null, original_cost_price:null, supplier_name:null, order_qty: calcOrder(x), cost_price: x.report_cost });
     Object.assign(x, patch);
     S.undo = S.undo.filter(u => u.sku !== sku);
+    if (S.aPreview === sku) S.aPreview = null;
     S.preview = null; S.cur = sku;
     if (!FILTERS[S.filter].f(x)) S.filter = 'all';
     renderAll();
@@ -2142,7 +2158,7 @@
   /* ───────── public API (for inline handlers) ───────── */
   window.rp2 = {
     cardTab: k => { S.cardTab = k; document.querySelectorAll('#rp2Card .ctab').forEach(b => b.classList.toggle('on', b.dataset.k === k)); document.querySelectorAll('#rp2Card .cpane').forEach(b => b.classList.toggle('on', b.dataset.k === k)); },
-    aNav, aMode: m => { S.aMode = m; renderAlloc(); }, aTab: t => { S.aTab = t; renderAlloc(); }, quickBasket,
+    aNav, aView: sku => { S.aPreview = sku || null; S.aTab = 'ov'; renderAlloc(); }, aMode: m => { S.aMode = m; S.aPreview = null; renderAlloc(); }, aTab: t => { S.aTab = t; renderAlloc(); }, quickBasket,
     tab, showSetup, generate, nav, view, act, undo, openImg, closeImg, copy, search, saveNote, exitPreview,
     filter: k => { S.filter = k; S.cur = null; S.preview = null; renderReview(); },
     side: k => { S.side = k; renderSide(); },
