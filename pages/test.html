@@ -1532,6 +1532,7 @@
   const aAuto  = () => S.rows.filter(x => (x.flags || []).includes('auto_nosup') && ['basket','inquire','pur'].includes(x.action) && matchQ(x))
                          .sort((a, b) => new Date(b.basket_added_at || 0) - new Date(a.basket_added_at || 0));
   const aInBasket = () => S.rows.filter(x => (x.flags || []).includes('q_yes') && ['basket','inquire','pur'].includes(x.action));
+  // (lines added from Allocate always carry 'q_yes', so they show here and in the live Basket)
   function aAdvance(sku){ const l = aQueue(), i = l.findIndex(x => x.sku === sku); const n = l[i + 1] || l[i - 1] || null; S.aCur = n ? n.sku : null; }
   function aNav(d){ const l = aQueue(), i = l.findIndex(x => x.sku === S.aCur); const n = l[Math.max(0, Math.min(l.length - 1, i + d))]; if (n) { S.aCur = n.sku; renderAlloc(); } }
   function supplierRows(x){
@@ -1742,6 +1743,7 @@
     const now = new Date().toISOString();
     const patch = { action:'basket', actioned_at:now, actioned_by:userName(), supplier_name:null, order_qty:qty, cost_price:cost, original_cost_price:cost,
       basket_added_at:now, order_submitted:false, order_cases:null, case_price:null };
+    if (x.action === 'alloc' || S.tab === 'alloc') patch.flags = [...new Set([...(x.flags || []), 'q_yes'])];
     const before = snapshot(x);
     if (S.tab === 'alloc') aAdvance(sku); else if (!S.preview) advanceFrom(sku);
     S.preview = null;
@@ -1833,6 +1835,7 @@
     const now = new Date().toISOString();
     const patch = { action:'basket', actioned_at:now, actioned_by:userName(), supplier_name:S.bk.sel, order_qty:qty, cost_price:cost, original_cost_price:cost,
       basket_added_at:now, order_submitted:false, order_cases:null, case_price:null };
+    if (x.action === 'alloc' || S.tab === 'alloc') patch.flags = [...new Set([...(x.flags || []), 'q_yes'])];
     const before = snapshot(x);
     closeBasket();
     if (S.tab === 'alloc') aAdvance(sku); else if (!S.preview) advanceFrom(sku);
