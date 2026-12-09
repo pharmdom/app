@@ -775,9 +775,9 @@
       </div>
       <aside class="side bucket">
         <div class="bk-hd">
+          <h4 style="margin:0 0 4px"><span>In the Basket <small id="rp2ABkCount"></small></span></h4>
+          <div style="font-size:11.5px;color:rgba(255,255,255,.55);margin-bottom:12px" id="rp2ABkSum"></div>
           <div class="seg2 dk" id="rp2AllocSeg"></div>
-          <h4 style="margin:14px 0 4px"><span>In the Basket <small id="rp2ABkCount"></small></span></h4>
-          <div style="font-size:11.5px;color:rgba(255,255,255,.55)" id="rp2ABkSum"></div>
         </div>
         <div class="bk-list" id="rp2ABkList"></div>
       </aside>
@@ -1565,15 +1565,16 @@
     $('rp2APrev').style.display = $('rp2ANext').style.display = S.aMode === '2b' ? '' : 'none';
     $('rp2APrev').disabled = idx <= 0; $('rp2ANext').disabled = idx < 0 || idx >= q.length - 1;
     // right: what this stage has put in the Basket
-    const inB = aInBasket().sort((a, b) => new Date(b.basket_added_at || b.actioned_at || 0) - new Date(a.basket_added_at || a.actioned_at || 0));
+    const isAuto = x => (x.flags || []).includes('auto_nosup');
+    const inB = aInBasket().filter(x => S.aMode === '2a' ? isAuto(x) : !isAuto(x)).sort((a, b) => new Date(b.basket_added_at || b.actioned_at || 0) - new Date(a.basket_added_at || a.actioned_at || 0));
     const units = inB.reduce((t, x) => t + (x.order_qty || 0), 0), value = inB.reduce((t, x) => t + (x.order_qty || 0) * (x.cost_price || 0), 0);
     $('rp2ABkCount').textContent = `${inB.length} line${inB.length === 1 ? '' : 's'}`;
-    $('rp2ABkSum').textContent = inB.length ? `${fmtN(units)} units · ${fmtGBP(value)}` : 'Lines you add land here';
+    $('rp2ABkSum').textContent = inB.length ? `${fmtN(units)} units · ${fmtGBP(value)}` : (S.aMode === '2a' ? 'Auto-added lines land here' : 'Lines you allocate land here');
     $('rp2ABkList').innerHTML = inB.length ? inB.map(x => { const auto = (x.flags || []).includes('auto_nosup');
       return `<div class="bk-item alloc" title="${esc(x.name)}">
         <div class="bk-b"><div class="bq-n">${esc(x.name)}${auto ? '<span class="tag-auto">Auto</span>' : ''}</div><div class="bq-s"><span class="bsup">${esc(x.supplier_name || 'No supplier')}</span> · ${fmtN(x.order_qty || 0)} units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''}${x.action === 'pur' ? ' · Purchased' : ''}</div></div>
         ${x.action !== 'pur' ? `<button class="iconbtn" title="${auto ? 'Remove from the Basket — back to Qualify' : 'Remove from the Basket — back to Allocate'}" onclick="event.stopPropagation();rp2.undo('${jsq(x.sku)}')">${IC.undo}</button>` : ''}
-      </div>`; }).join('') : `<div class="bk-empty">${IC.basket}Nothing in the Basket from this stage yet.</div>`;
+      </div>`; }).join('') : `<div class="bk-empty">${IC.basket}${S.aMode === '2a' ? 'Nothing auto-added yet.' : 'Nothing allocated to the Basket yet.'}</div>`;
   }
   function aDoneCard(){
     const inB = aInBasket();
