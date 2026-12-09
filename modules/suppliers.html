@@ -2501,7 +2501,7 @@ function apwCreate(cfg){
     return ([
       [p+'productName',p+'agent',p+'fulfillment',p+'keepa'],
       [p+'supplier',p+'supplierStock',p+'supplierCheapest',...(multi?[]:[p+'ean'])],
-      [p+'costOfSale',p+'netProfit',p+'unitQuantity',p+'vatRate',...(multi?[]:[p+'costOfUnit'])],
+      [p+'costOfSale',p+'netProfit',p+'vatRate',...(multi?[]:[p+'costOfUnit'])],
       [p+'packing',p+'seasonality',p+'competition']
     ])[i]||[];
   };
@@ -2618,7 +2618,7 @@ async function openCatalogSourcingModal(row){
         <div class="src-group"><label class="src-lbl">Fulfillment *</label><select class="src-inp" id="catsrc_fulfillment"><option value="">Select…</option><option>FBM</option><option>FBA</option></select></div>
         <div class="src-group"><label class="src-lbl">SAS Combined Sales *</label><input class="src-inp" id="catsrc_keepa" placeholder="e.g. 120"></div>
         <div class="src-group src-full"><label class="src-lbl">ASIN(s)</label>
-          <div style="display:grid;grid-template-columns:1fr 84px 28px;gap:6px;margin-bottom:5px;"><span style="font-size:10.5px;font-weight:600;color:#94a3b8;">ASIN</span><span style="font-size:10.5px;font-weight:600;color:#94a3b8;">Pack of</span><span></span></div>
+          <div style="display:grid;grid-template-columns:1fr 96px 72px 28px;gap:6px;margin-bottom:5px;"><span style="font-size:10.5px;font-weight:600;color:#94a3b8;">ASIN</span><span style="font-size:10.5px;font-weight:600;color:#94a3b8;">Sales volume</span><span style="font-size:10.5px;font-weight:600;color:#94a3b8;">Pack of</span><span></span></div>
           <div style="display:flex;flex-direction:column;gap:6px" id="catsrc_asinList">${catSrcAsinRowHtml(true)}</div>
           <button type="button" onclick="addCatSrcAsin()" style="display:flex;align-items:center;justify-content:center;gap:5px;width:100%;padding:7px 10px;border:1.5px dashed #c4d3f9;border-radius:8px;background:#eef2fd;color:#1847d4;font-size:12px;font-weight:600;font-family:var(--font);cursor:pointer;margin-top:6px">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Add ASIN
@@ -2660,7 +2660,6 @@ async function openCatalogSourcingModal(row){
         <div class="src-group"><label class="src-lbl">Cost of Sale (£) *</label><input class="src-inp" type="number" step="0.01" id="catsrc_costOfSale"></div>
         <div class="src-group"><label class="src-lbl">Net Profit (£) *</label><input class="src-inp" type="number" step="0.01" id="catsrc_netProfit"></div>
         <div class="src-group"><label class="src-lbl">VAT Rate *</label><select class="src-inp" id="catsrc_vatRate"><option value="">Select…</option><option>0%</option><option>5%</option><option>20%</option></select></div>
-        <div class="src-group"><label class="src-lbl">Unit Quantity (Recommended) *</label><input class="src-inp" type="number" min="0" step="1" id="catsrc_unitQuantity" placeholder="0"></div>
       </div>
     </div>
     <div class="apw-panel" data-apw="3">
@@ -2691,7 +2690,16 @@ function closeCatalogSourcingModal(){
 }
 
 function catSrcAsinRowHtml(single){
-  return `<div class="catsrc-asin-row" style="display:grid;grid-template-columns:1fr 84px 28px;gap:6px;align-items:center;"><input class="src-inp catsrc-asin-input" type="text" placeholder="e.g. B08XYZ123"><input class="src-inp catsrc-packof-input" type="number" min="1" step="1" placeholder="1" title="Pack of"><button type="button" onclick="removeCatSrcAsin(this)" title="Remove ASIN" style="width:28px;height:28px;border-radius:7px;border:1.5px solid #e2e8f0;background:#fff;color:#64748b;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;${single?'opacity:.3;pointer-events:none':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>`;
+  return `<div class="catsrc-asin-row" style="display:grid;grid-template-columns:1fr 96px 72px 28px;gap:6px;align-items:center;"><input class="src-inp catsrc-asin-input" type="text" placeholder="e.g. B08XYZ123"><input class="src-inp catsrc-salesvol-input" type="number" min="0" step="1" placeholder="0" title="Sales volume"><input class="src-inp catsrc-packof-input" type="number" min="1" step="1" placeholder="1" title="Pack of"><button type="button" onclick="removeCatSrcAsin(this)" title="Remove ASIN" style="width:28px;height:28px;border-radius:7px;border:1.5px solid #e2e8f0;background:#fff;color:#64748b;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;${single?'opacity:.3;pointer-events:none':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>`;
+}
+function getCatSrcSalesVols(){
+  // same as the Sourcing form: one value per ASIN row (blank kept), comma-separated
+  const list=document.getElementById('catsrc_asinList');
+  if(!list)return'';
+  return Array.from(list.querySelectorAll('.catsrc-asin-row')).map(r=>{
+    const a=r.querySelector('.catsrc-asin-input')?.value.trim();
+    return a?(r.querySelector('.catsrc-salesvol-input')?.value.trim()||''):null;
+  }).filter(v=>v!==null).join(', ');
 }
 function getCatSrcPackOfs(){
   const list=document.getElementById('catsrc_asinList');
@@ -2776,7 +2784,8 @@ const insertData={
       cost_of_unit:resolvedCost,
       cost_of_sale:parseFloat(document.getElementById('catsrc_costOfSale').value)||0,
       net_profit:parseFloat(document.getElementById('catsrc_netProfit').value)||0,
-      unit_quantity:parseInt(document.getElementById('catsrc_unitQuantity').value)||0,
+      sales_volume:getCatSrcSalesVols(),
+    unit_quantity:Math.round(getCatSrcSalesVols().split(',').reduce((t,v)=>t+(parseFloat(v)||0),0)),   // recommended units = total sales volume (as on Sourcing)
       vat_rate:document.getElementById('catsrc_vatRate').value,
       keepa:document.getElementById('catsrc_keepa').value,
       primary_fulfillment:document.getElementById('catsrc_fulfillment').value,
