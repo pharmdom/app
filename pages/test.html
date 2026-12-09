@@ -357,6 +357,17 @@
 #rp2 .a2-paid .q{color:var(--tx3);font-size:11px;white-space:nowrap}
 #rp2 .a2-paid .c{font-weight:700;font-variant-numeric:tabular-nums;color:var(--tx)}
 #rp2 .a2-paid .rc{background:var(--sf2)} #rp2 .a2-paid .rc .s{color:var(--tx3);font-weight:500}
+#rp2 .a2-tl{display:flex;align-items:stretch;gap:0}
+#rp2 .a2-tl .pt{flex:1;min-width:0;border:1px solid var(--bd2);border-radius:10px;background:#fff;padding:7px 9px;position:relative}
+#rp2 .a2-tl .pt .d{font-size:10px;font-weight:600;color:var(--tx4);white-space:nowrap}
+#rp2 .a2-tl .pt .c{font-size:16px;font-weight:800;color:var(--tx);font-variant-numeric:tabular-nums;line-height:1.25}
+#rp2 .a2-tl .pt .s{font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rp2 .a2-tl .pt.last{border-color:var(--acbd);background:var(--acbg)} #rp2 .a2-tl .pt.last .d{color:var(--ac)}
+#rp2 .a2-tl .pt.rep{background:var(--sf2);border-style:dashed}
+#rp2 .a2-tl .lk{flex:0 0 26px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:9px;font-weight:700;color:var(--tx4)}
+#rp2 .a2-tl .lk::before{content:'';width:100%;height:1.5px;background:var(--bd)}
+#rp2 .a2-tl .lk.up{color:var(--rd)} #rp2 .a2-tl .lk.dn{color:var(--gr)}
+#rp2 .a2-tl .sep{flex:0 0 10px}
 #rp2 .a2-none{font-size:12px;color:var(--tx4);padding:8px 10px;border:1px dashed var(--bd);border-radius:10px}
 #rp2 .a2-sups{display:flex;flex-direction:column;gap:5px}
 #rp2 .a2-sup{display:grid;grid-template-columns:minmax(0,1fr) auto auto 26px;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--bd2);border-radius:10px;background:#fff;cursor:pointer;transition:all .15s}
@@ -1593,8 +1604,15 @@
         </div>
       </div>
       <div class="a2-sec"><div class="a2-h">${IC.pound}Paid before${paid.length ? '' : ''}</div>
-        ${paid.length || x.report_cost != null ? `<div class="a2-paid">${paid.map(b => `<div><span class="d">${fmtDs(b.actioned_at)}</span><span class="s">${esc(b.supplier_name || '—')}</span><span class="q">${b.order_qty ? fmtN(b.order_qty) + ' units' : ''}</span><span class="c">${b.cost_price != null ? fmtGBP(b.cost_price) : '—'}</span></div>`).join('')}${x.report_cost != null ? `<div class="rc"><span class="d">Report</span><span class="s">Cost in the purchases report</span><span class="q"></span><span class="c">${fmtGBP(x.report_cost)}</span></div>` : ''}</div>`
-          : '<div class="a2-none">No previous purchase on record.</div>'}
+        ${(() => {
+          const pts = paid.slice().reverse();   // oldest → newest
+          if (!pts.length && x.report_cost == null) return '<div class="a2-none">No previous purchase on record.</div>';
+          const lk = (a, b) => { if (a.cost_price == null || b.cost_price == null || !Number(a.cost_price)) return '<div class="lk"></div>';
+            const d = (b.cost_price - a.cost_price) / a.cost_price * 100;
+            return `<div class="lk ${Math.abs(d) < 0.5 ? '' : d > 0 ? 'up' : 'dn'}">${Math.abs(d) < 0.5 ? '=' : (d > 0 ? '▲' : '▼') + Math.abs(d).toFixed(0) + '%'}</div>`; };
+          const pt = (b, i) => `<div class="pt${i === pts.length - 1 ? ' last' : ''}" title="${esc(b.supplier_name || '')}${b.order_qty ? ' · ' + fmtN(b.order_qty) + ' units' : ''}"><div class="d">${i === pts.length - 1 ? 'Last · ' : ''}${fmtDs(b.actioned_at)}</div><div class="c">${b.cost_price != null ? fmtGBP(b.cost_price) : '—'}</div><div class="s">${esc(b.supplier_name || '—')}${b.order_qty ? ' · ' + fmtN(b.order_qty) : ''}</div></div>`;
+          return `<div class="a2-tl">${pts.map((b, i) => (i ? lk(pts[i - 1], b) : '') + pt(b, i)).join('')}${x.report_cost != null ? `${pts.length ? '<div class="sep"></div>' : ''}<div class="pt rep" title="Cost in the purchases report"><div class="d">Report cost</div><div class="c">${fmtGBP(x.report_cost)}</div><div class="s">purchases report</div></div>` : ''}</div>`;
+        })()}
       </div>
       <div class="a2-sec"><div class="a2-h">${IC.truck}Supplier prices<small>${sups.length ? 'cheapest first · ' + (lastPaid ? 'vs last paid' : x.report_cost != null ? 'vs report cost' : '') : ''}</small></div>
         ${sups.length ? `<div class="a2-sups">${sups.map((e, i) => `<div class="a2-sup${i === 0 ? ' best' : ''}" onclick="rp2.basket('${jsq(x.sku)}','${jsq(e.name)}',${e.cost})" title="Add to the Basket with ${esc(e.name)}">
