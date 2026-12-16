@@ -1115,7 +1115,7 @@ function renderTable() {
       : '<span class="yn-no"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>No</span>';
     return `<tr data-id="${escAttr(row.opportunity_id)}">
       <td class="mtd">${date}</td>
-      <td class="product-cell" title="${escAttr(row.product_name||'')}">${escHtml(row.product_name||'—')}</td>
+      <td class="product-cell" title="${escAttr(cbNiceName(row.product_name||''))}">${escHtml(cbNiceName(row.product_name||'—'))}</td>
       <td>${escHtml(row.supplier_name||'—')}</td>
       <td>${amtRoiHtml}</td>
       <td>${roiHtml}</td>
@@ -1243,7 +1243,7 @@ function renderDrawer(row) {
     `<div class="drawer-hero">
       <button class="drawer-hero-close" onclick="closeDrawer()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       ${purchasedBadge}
-      <div class="drawer-product-name dpn-wrap"><input type="text" class="dpn-input" id="dpnInput_${escAttr(id)}" value="${escAttr(row.product_name||'')}" placeholder="Product name" data-orig="${escAttr(row.product_name||'')}" title="Click to edit the product name" spellcheck="false" onblur="saveDrawerProductName('${escAttr(id)}',this)" onkeydown="if(event.key==='Enter'){this.blur()}else if(event.key==='Escape'){event.stopPropagation();this.value=this.dataset.orig;this.blur()}"><button type="button" class="dpn-pen" title="Edit product name" onmousedown="event.preventDefault()" onclick="const i=document.getElementById('dpnInput_${escAttr(id)}');i.focus();i.select()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>
+      <div class="drawer-product-name dpn-wrap"><input type="text" class="dpn-input" id="dpnInput_${escAttr(id)}" value="${escAttr(row.product_name ? cbNiceName(row.product_name) : '')}" placeholder="Product name" data-orig="${escAttr(row.product_name ? cbNiceName(row.product_name) : '')}" title="Click to edit the product name" spellcheck="false" onblur="saveDrawerProductName('${escAttr(id)}',this)" onkeydown="if(event.key==='Enter'){this.blur()}else if(event.key==='Escape'){event.stopPropagation();this.value=this.dataset.orig;this.blur()}"><button type="button" class="dpn-pen" title="Edit product name" onmousedown="event.preventDefault()" onclick="const i=document.getElementById('dpnInput_${escAttr(id)}');i.focus();i.select()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>
       <div class="drawer-product-meta">${escHtml(row.supplier_name||'')}</div>
       <div class="drawer-kpi-row">
         ${kpiCard('Amt. ROI',   !isNaN(amtROI)    ? '£'+amtROI.toFixed(2)    : '—', amtROI >= 0    ? 'positive' : 'negative', 'amtroi')}
@@ -2929,7 +2929,7 @@ async function generateSourcingReport() {
   const agentOptionsHtml = reportAgentNames.map(n => `<option value="${escAttr(n)}">${escHtml(n)}</option>`).join('');
   const rowsForExport = rows.map(p => ({
     created_at: p.created_at,
-    product_name: p.product_name || '',
+    product_name: p.product_name ? cbNiceName(p.product_name) : '',
     asins: p.asins || '',
     supplier_name: p.supplier_name || '',
     code: p.code || '',
@@ -3243,6 +3243,42 @@ async function doSrcBasketPurchase(id, qty) {
 /* ══ HELPERS ══ */
 function getInitials(name) { return (name||'?').split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2); }
 function escHtml(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+/* Product names shown in one consistent style (same rules as the Basket). Display only — a stored name
+   changes only if someone edits it in the drawer and saves. */
+const CB_KEEP_CAPS = new Set(['APA','SPF','XL','XXL','XS','UK','UV','LED','USB','TV','DIY','PH','BB','CC','HD','UHD','AAA','AA','UHT','PVC','BBQ','VIP','IPL','EDP','EDT','CBD','FX','GB','EU','USA','NHS','LCD','VAT','SOS','PM','UHT','DHA','MCT','CBD','ACV']);
+const CB_SMALL = new Set(['and','or','of','for','with','in','on','the','a','an','to','by','at','per','from']);
+const CB_SEP = /(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)/;
+  const cbIsUnit = w => /^\d/.test(w) || /^[xX]\d+$/.test(w);   // 200ml, 90g, 15's, 4x6, 4pk, 3+, x12
+function cbNiceName(raw) {
+    let s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!s || s === '—') return s || '—';
+    const parts = s.split(CB_SEP);
+    // judge the name's casing on its words only (sizes like 50ML / x6 don't count); mostly-capitals counts as capitals
+    const letters = parts.filter(w => w && !CB_SEP.test(w) && !cbIsUnit(w)).join('').replace(/[^A-Za-z]/g, '');
+    const up = (letters.match(/[A-Z]/g) || []).length;
+    const allUpper = letters.length > 0 && up / letters.length >= 0.8;
+    const allLower = letters.length > 0 && up === 0;
+    let first = true;
+    const title = w => (w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .replace(/'([a-z])([a-z]+)/g, (m, c, r) => r.length >= 1 && !(c === 's' && !r) ? "'" + c.toUpperCase() + r : m);   // L'Oreal, O'Neill
+    const out = parts.map(w => {
+      if (!w || CB_SEP.test(w) && /^(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)$/.test(w)) return w;
+      const isFirst = first; first = false;
+      if (cbIsUnit(w)) return w.toLowerCase().replace(/^(\d+(?:\.\d+)?)l$/, '$1L');   // sizes lower case; litres as L
+      if (/^[A-Za-z]$/.test(w)) return w.toUpperCase();                                // N/A, (C), T/Paste
+      if (CB_KEEP_CAPS.has(w.toUpperCase())) return w.toUpperCase();
+      if (/[A-Za-z]/.test(w) && /\d/.test(w)) return w.toUpperCase();                // codes like PM125, B12, Q10
+      const wl = w.replace(/[^A-Za-z]/g, '');
+      const wUp = wl && wl === wl.toUpperCase(), wLo = wl && wl === wl.toLowerCase();
+      if (!allUpper && !allLower && !wUp && !wLo) return w;           // deliberately mixed (TRESemme, iPhone)
+      if (!allUpper && !allLower && wUp && wl.length <= 3) return w;  // short code inside a mixed name (PM125)
+      if (!isFirst && CB_SMALL.has(w.toLowerCase())) return w.toLowerCase();
+      return title(w);
+    }).join('');
+    return out.replace(/'S\b/g, "'s");
+  }
+window.cbNiceName = cbNiceName;
+
 function escAttr(s) { return String(s||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 let toastCounter = 0;
 function showToast(msg, type, duration) {
