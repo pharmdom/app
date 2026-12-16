@@ -971,6 +971,40 @@
 
   /* ───────── helpers ───────── */
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  /* Product names shown in one consistent style (same rules as the Basket, Sourcing, Listing and Offers). Display only. */
+  const CB_KEEP_CAPS = new Set(['APA','SPF','XL','XXL','XS','UK','UV','LED','USB','TV','DIY','PH','BB','CC','HD','UHD','AAA','AA','UHT','PVC','BBQ','VIP','IPL','EDP','EDT','CBD','FX','GB','EU','USA','NHS','LCD','VAT','SOS','PM','UHT','DHA','MCT','CBD','ACV']);
+  const CB_SMALL = new Set(['and','or','of','for','with','in','on','the','a','an','to','by','at','per','from']);
+  const CB_SEP = /(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)/;
+  const cbIsUnit = w => /^\d/.test(w) || /^[xX]\d+$/.test(w);   // 200ml, 90g, 15's, 4x6, 4pk, 3+, x12
+  function cbNiceName(raw) {
+    let s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!s || s === '—') return s || '—';
+    const parts = s.split(CB_SEP);
+    // judge the name's casing on its words only (sizes like 50ML / x6 don't count); mostly-capitals counts as capitals
+    const letters = parts.filter(w => w && !CB_SEP.test(w) && !cbIsUnit(w)).join('').replace(/[^A-Za-z]/g, '');
+    const up = (letters.match(/[A-Z]/g) || []).length;
+    const allUpper = letters.length > 0 && up / letters.length >= 0.8;
+    const allLower = letters.length > 0 && up === 0;
+    let first = true;
+    const title = w => (w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .replace(/'([a-z])([a-z]+)/g, (m, c, r) => r.length >= 1 && !(c === 's' && !r) ? "'" + c.toUpperCase() + r : m);   // L'Oreal, O'Neill
+    const out = parts.map(w => {
+      if (!w || CB_SEP.test(w) && /^(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)$/.test(w)) return w;
+      const isFirst = first; first = false;
+      if (cbIsUnit(w)) return w.toLowerCase().replace(/^(\d+(?:\.\d+)?)l$/, '$1L').replace(/^(\d+)w$/, '$1W');   // 1.5L, 31W (washes)   // sizes lower case; litres as L
+      if (/^[xX]$/.test(w)) return 'x';                                                // 4 x 90g
+      if (/^[A-Za-z]$/.test(w)) return w.toUpperCase();                                // N/A, (C), T/Paste
+      if (CB_KEEP_CAPS.has(w.toUpperCase())) return w.toUpperCase();
+      if (/[A-Za-z]/.test(w) && /\d/.test(w)) return w.toUpperCase();                // codes like PM125, B12, Q10
+      const wl = w.replace(/[^A-Za-z]/g, '');
+      const wUp = wl && wl === wl.toUpperCase(), wLo = wl && wl === wl.toLowerCase();
+      if (!allUpper && !allLower && !wUp && !wLo) return w;           // deliberately mixed (TRESemme, iPhone)
+      if (!allUpper && !allLower && wUp && wl.length <= 3) return w;  // short code inside a mixed name (PM125)
+      if (!isFirst && CB_SMALL.has(w.toLowerCase())) return w.toLowerCase();
+      return title(w);
+    }).join('');
+    return out.replace(/'S\b/g, "'s");
+  }
   const jsq = s => String(s == null ? '' : s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
   const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/,/g,'')); return isNaN(n) ? null : n; };
   const fmtN = (v, d) => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('en-GB', { minimumFractionDigits:d||0, maximumFractionDigits:d||0 });
@@ -1457,7 +1491,7 @@
     $('rp2Prev').disabled = !!S.preview || idx <= 0;
     $('rp2Next').disabled = !!S.preview || idx < 0 || idx >= list.length - 1;
     const nx = !S.preview && idx >= 0 ? list[idx + 1] : null;
-    const ghost = nx ? `<div class="q-ghost"><span>Up next</span><b>${esc(nx.name)}</b></div>` : '';
+    const ghost = nx ? `<div class="q-ghost"><span>Up next</span><b>${esc(cbNiceName(nx.name))}</b></div>` : '';
     $('rp2Focus').innerHTML = `<div class="q-stage q1">${x ? ghost + focusCard(x, deferred && !S.preview) : doneCard()}</div>`;
     renderSide();
   }
@@ -1542,7 +1576,7 @@
       <div class="fc-head">
         ${thumb(x, 'lg')}
         <div style="min-width:0;flex:1">
-          <div class="fc-name">${esc(x.name)}</div>
+          <div class="fc-name">${esc(cbNiceName(x.name))}</div>
           <div class="fc-meta">${meta}</div>
         </div>
       </div>
@@ -1593,7 +1627,7 @@
       .sort((a, b) => new Date(b.actioned_at || 0) - new Date(a.actioned_at || 0));
     const word = { alloc:'Yes', rej:'No', def:'Deferred' };
     $('rp2SideList').innerHTML = list.length ? list.map(x => `<div class="bk-item ${grp(x)}${S.preview === x.sku ? ' cur' : ''}" onclick="rp2.view('${jsq(x.sku)}')" title="Open to change">
-        <div class="bk-b"><div class="bq-n">${esc(x.name)} — <em class="${grp(x)}">${word[grp(x)]}${x.action !== 'alloc' && isYes(x) ? ' · Basket' : ''}</em></div><div class="bq-s">${esc(x.ean || x.sku)}${x.actioned_by ? ' · ' + esc(x.actioned_by.split(' ')[0]) : ''}${x.actioned_at ? ' · ' + ago(x.actioned_at) : ''}</div></div>
+        <div class="bk-b"><div class="bq-n">${esc(cbNiceName(x.name))} — <em class="${grp(x)}">${word[grp(x)]}${x.action !== 'alloc' && isYes(x) ? ' · Basket' : ''}</em></div><div class="bq-s">${esc(x.ean || x.sku)}${x.actioned_by ? ' · ' + esc(x.actioned_by.split(' ')[0]) : ''}${x.actioned_at ? ' · ' + ago(x.actioned_at) : ''}</div></div>
         <button class="iconbtn" title="Undo — back to Qualify" onclick="event.stopPropagation();rp2.undo('${jsq(x.sku)}')">${IC.undo}</button>
       </div>`).join('')
       : `<div class="bk-empty">${IC.alloc}${S.side === 'all' ? 'Lines you qualify land here.<br>Click one to change it.' : 'Nothing here yet.'}</div>`;
@@ -1651,10 +1685,10 @@
       idx = q.findIndex(x => x.sku === S.aCur); if (idx < 0) idx = 0;
       const x = q[idx] || null; S.aCur = x ? x.sku : null;
       const nx = q[idx + 1];
-      $('rp2AFocus').innerHTML = `<div class="q-stage a2">${x ? (nx ? `<div class="q-ghost"><span>Up next</span><b>${esc(nx.name)}</b></div>` : '') + allocCard(x) : aDoneCard()}</div>`;
+      $('rp2AFocus').innerHTML = `<div class="q-stage a2">${x ? (nx ? `<div class="q-ghost"><span>Up next</span><b>${esc(cbNiceName(nx.name))}</b></div>` : '') + allocCard(x) : aDoneCard()}</div>`;
     } else {
       $('rp2AFocus').innerHTML = `<div class="a2-intro">${IC.info}<span>Lines marked <b>Yes</b> in Qualify that have <b>no catalog or offer price</b> for their EAN go straight into the Basket under <b>No supplier</b>, with the recommended quantity.</span></div>
-        <div class="a2-list">${auto.length ? auto.map(x => `<div class="a2-row">${thumb(x)}<div class="b"><div class="n" title="${esc(x.name)}">${esc(x.name)}</div><div class="m">${esc(x.ean || x.sku)} · <b>${fmtN(x.order_qty || 0)}</b> units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''} · ${esc(x.supplier_name || 'No supplier')}${x.action === 'pur' ? ' · <b>Purchased</b>' : ''}</div></div>${x.action !== 'pur' ? `<button class="btn sm" title="Take it out of the Basket and back into Qualify" onclick="rp2.undo('${jsq(x.sku)}')">${IC.undo}Remove</button>` : ''}</div>`).join('')
+        <div class="a2-list">${auto.length ? auto.map(x => `<div class="a2-row">${thumb(x)}<div class="b"><div class="n" title="${esc(cbNiceName(x.name))}">${esc(cbNiceName(x.name))}</div><div class="m">${esc(x.ean || x.sku)} · <b>${fmtN(x.order_qty || 0)}</b> units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''} · ${esc(x.supplier_name || 'No supplier')}${x.action === 'pur' ? ' · <b>Purchased</b>' : ''}</div></div>${x.action !== 'pur' ? `<button class="btn sm" title="Take it out of the Basket and back into Qualify" onclick="rp2.undo('${jsq(x.sku)}')">${IC.undo}Remove</button>` : ''}</div>`).join('')
           : '<div class="bk-empty">Nothing auto-added yet.</div>'}</div>`;
     }
     $('rp2AQPos').textContent = !pv && S.aMode === '2b' && q.length ? `${idx + 1} of ${q.length} to allocate` : '';
@@ -1667,8 +1701,8 @@
     $('rp2ABkCount').textContent = `${inB.length} line${inB.length === 1 ? '' : 's'}`;
     $('rp2ABkSum').textContent = inB.length ? `${fmtN(units)} units · ${fmtGBP(value)}` : (S.aMode === '2a' ? 'Auto-added lines land here' : 'Lines you allocate land here');
     $('rp2ABkList').innerHTML = inB.length ? inB.map(x => { const auto = (x.flags || []).includes('auto_nosup');
-      return `<div class="bk-item alloc${S.aPreview === x.sku ? ' cur' : ''}" title="Open ${esc(x.name)}" onclick="rp2.aView('${jsq(x.sku)}')">
-        <div class="bk-b"><div class="bq-n">${esc(x.name)}${auto ? '<span class="tag-auto">Auto</span>' : ''}</div><div class="bq-s"><span class="bsup">${esc(x.supplier_name || 'No supplier')}</span> · ${fmtN(x.order_qty || 0)} units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''}${x.action === 'pur' ? ' · Purchased' : ''}</div></div>
+      return `<div class="bk-item alloc${S.aPreview === x.sku ? ' cur' : ''}" title="Open ${esc(cbNiceName(x.name))}" onclick="rp2.aView('${jsq(x.sku)}')">
+        <div class="bk-b"><div class="bq-n">${esc(cbNiceName(x.name))}${auto ? '<span class="tag-auto">Auto</span>' : ''}</div><div class="bq-s"><span class="bsup">${esc(x.supplier_name || 'No supplier')}</span> · ${fmtN(x.order_qty || 0)} units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''}${x.action === 'pur' ? ' · Purchased' : ''}</div></div>
         ${x.action !== 'pur' ? `<button class="iconbtn" title="${auto ? 'Remove from the Basket — back to Qualify' : 'Remove from the Basket — back to Allocate'}" onclick="event.stopPropagation();rp2.undo('${jsq(x.sku)}')">${IC.undo}</button>` : ''}
       </div>`; }).join('') : `<div class="bk-empty">${IC.basket}${S.aMode === '2a' ? 'Nothing auto-added yet.' : 'Nothing allocated to the Basket yet.'}</div>`;
   }
@@ -1761,7 +1795,7 @@
     const inBk = ['basket','inquire','pur'].includes(x.action), autoL = flags.includes('auto_nosup');
     const banner = inBk ? `<div class="fc-banner rv-ban" style="border-radius:18px 18px 0 0"><span class="pill ${x.action === 'pur' ? 'pur' : 'basket'}">${x.action === 'pur' ? 'Purchased' : 'In the Basket'}</span><span class="fb-t">${esc(x.supplier_name || 'No supplier')} · ${fmtN(x.order_qty || 0)} units${x.cost_price != null ? ' · ' + fmtGBP((x.order_qty || 0) * x.cost_price) : ''}${autoL ? ' · auto-added' : ''}</span><button class="fb-back" onclick="rp2.aView(null)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>Back</button></div>` : '';
     if (inBk) return `<div class="fc" id="rp2ACard">${banner}
-      <div class="fc-head">${thumb(x, 'lg')}<div style="min-width:0;flex:1"><div class="fc-name">${esc(x.name)}</div>
+      <div class="fc-head">${thumb(x, 'lg')}<div style="min-width:0;flex:1"><div class="fc-name">${esc(cbNiceName(x.name))}</div>
         <div class="fc-meta"><span class="chip copy" title="Copy EAN" onclick="rp2.copy('${jsq(x.ean || x.sku)}')">EAN ${esc(x.ean || x.sku)}</span>${(() => { const c = x.report_cost != null ? x.report_cost : x.cost_price; return c != null && !isNaN(Number(c)) ? `<span class="chip a2-cost">Cost <b>${fmtGBP(c)}</b></span>` : ''; })()}</div>
         <div class="a2-dates">${dates}</div></div></div>
       <div class="ctabs" role="tablist"><button class="ctab${S.aTab === 'ov' ? ' on' : ''}" onclick="rp2.aTab('ov')">Overview</button><button class="ctab${S.aTab === 'calc' ? ' on' : ''}" onclick="rp2.aTab('calc')">Calculation</button></div>
@@ -1776,7 +1810,7 @@
         <button class="btn" onclick="rp2.undo('${jsq(x.sku)}')" title="Send back to Qualify">${IC.undo}</button>
       </div>`;
     return `<div class="fc" id="rp2ACard">
-      <div class="fc-head">${thumb(x, 'lg')}<div style="min-width:0;flex:1"><div class="fc-name">${esc(x.name)}</div>
+      <div class="fc-head">${thumb(x, 'lg')}<div style="min-width:0;flex:1"><div class="fc-name">${esc(cbNiceName(x.name))}</div>
         <div class="fc-meta"><span class="chip copy" title="Copy EAN" onclick="rp2.copy('${jsq(x.ean || x.sku)}')">EAN ${esc(x.ean || x.sku)}</span>${(() => { const c = x.report_cost != null ? x.report_cost : x.cost_price; return c != null && !isNaN(Number(c)) ? `<span class="chip a2-cost" title="The line's unit cost (purchases report)">Cost <b>${fmtGBP(c)}</b></span>` : ''; })()}</div>
         <div class="a2-dates">${dates}</div></div></div>
       ${tabs}
@@ -1881,7 +1915,7 @@
     const x = S.bySku[sku]; if (!x) return;
     if (x.action === 'basket' || x.action === 'inquire' || x.action === 'pur') { toast('Already in the Basket', ''); return; }
     S.bk = { sku, sel: supplier || null, costTyped: false, locked: !!supplier, supCost: cost };
-    $('rp2BkName').textContent = x.name;
+    $('rp2BkName').textContent = cbNiceName(x.name);
     $('rp2BkSku').textContent = x.sku;
     $('rp2BkThumb').innerHTML = thumb(x);
     closeTips();
@@ -1997,7 +2031,7 @@
         <div class="rvw-main">
           <input type="checkbox" ${p.checked ? 'checked' : ''} onchange="rp2.rvTick('${jsq(p.sku)}',this.checked)">
           ${thumb(c)}
-          <div class="rv-name" onclick="rp2.rvDetail('${jsq(p.sku)}')"><b title="${esc(c.name)}">${esc(c.name)}</b><span>${esc(c.sku)}</span></div>
+          <div class="rv-name" onclick="rp2.rvDetail('${jsq(p.sku)}')"><b title="${esc(cbNiceName(c.name))}">${esc(cbNiceName(c.name))}</b><span>${esc(c.sku)}</span></div>
           <span class="pill ${ACT[c.action] ? ACT[c.action].c : 'pend'}">${esc(st)}</span>
           <span class="rv-chev${open ? ' open' : ''}" onclick="rp2.rvDetail('${jsq(p.sku)}')">${chev}</span>
         </div>
@@ -2117,7 +2151,7 @@
     const th = COLS.map(([k, t, n]) => `<th class="s${n ? ' num' : ''}${sk === k ? ' sorted' : ''}" onclick="rp2.sort('${k}')">${t}<span class="ar">${sk === k ? (d > 0 ? '↑' : '↓') : '↕'}</span></th>`).join('');
     const watchOnly = x => x.source === 'oos_watch';
     $('rp2LinesTbl').innerHTML = `<table><thead><tr>${th}</tr></thead><tbody>${list.map(x => `<tr onclick="rp2.view('${jsq(x.sku)}')">
-      <td class="pn"><div class="pn-w">${thumb(x)}<div style="min-width:0"><div class="nm">${esc(x.name)}</div><div class="sk">${esc(x.sku)}</div></div></div></td>
+      <td class="pn"><div class="pn-w">${thumb(x)}<div style="min-width:0"><div class="nm">${esc(cbNiceName(x.name))}</div><div class="sk">${esc(x.sku)}</div></div></div></td>
       <td class="num">${fmtDs(x.purchase_date)}</td><td class="num">${fmtN(x.stock_after_purchase)}</td>
       <td class="num" style="${x.current_stock <= 0 ? 'color:var(--rd);font-weight:700' : ''}">${fmtN(x.current_stock)}</td>
       <td class="num">${fmtN(x.units_sold)}</td><td class="num">${fmtN(x.days)}</td><td class="num">${fmtN(x.daily_rate, 2)}</td>
@@ -2144,7 +2178,7 @@
       const od = p.expected_date && dayNum(new Date(p.expected_date)) < runN;
       return `<tr ${r ? `onclick="rp2.view('${jsq(r.sku)}')"` : 'style="cursor:default"'}>
         <td><b style="color:var(--tx)">${esc(p.supplier_name || '—')}</b>${p.reference_number ? `<div class="muted">${esc(p.reference_number)}</div>` : ''}</td>
-        <td class="pn">${r ? `<div class="pn-w">${thumb(r)}<div style="min-width:0"><div class="nm">${esc(r.name)}</div><div class="sk">${esc(p.sku)}</div></div></div>` : `<div class="sk mono">${esc(p.sku)}</div><div class="muted">Not in the purchases report</div>`}</td>
+        <td class="pn">${r ? `<div class="pn-w">${thumb(r)}<div style="min-width:0"><div class="nm">${esc(cbNiceName(r.name))}</div><div class="sk">${esc(p.sku)}</div></div></div>` : `<div class="sk mono">${esc(p.sku)}</div><div class="muted">Not in the purchases report</div>`}</td>
         <td class="num"><b>${fmtN(p.qty)}</b></td>
         <td class="num">${p.cost != null ? fmtGBP(p.cost) : '—'}</td>
         <td>${fmtD(p.expected_date)} ${od ? '<span class="flag rd" style="margin-left:4px">Overdue</span>' : ''}</td>
@@ -2163,7 +2197,7 @@
       const r = S.bySku[w.sku] || { sku: w.sku, name: w.name, image_url: w.image_url };
       const dots = Array.from({ length: WATCH_WEEKS }, (_, i) => `<i class="${i < (w.checks || 0) ? 'on' : ''}"></i>`).join('');
       return `<tr ${S.bySku[w.sku] ? `onclick="rp2.view('${jsq(w.sku)}')"` : 'style="cursor:default"'}>
-        <td class="pn"><div class="pn-w">${thumb(r)}<div style="min-width:0"><div class="nm">${esc(w.name || w.sku)}</div><div class="sk">${esc(w.sku)}</div></div></div></td>
+        <td class="pn"><div class="pn-w">${thumb(r)}<div style="min-width:0"><div class="nm">${esc(w.name ? cbNiceName(w.name) : w.sku)}</div><div class="sk">${esc(w.sku)}</div></div></div></td>
         <td>${fmtD(w.first_oos_at)}</td>
         <td><span class="dots">${dots}</span> <span class="muted" style="margin-left:4px">${w.checks || 0} of ${WATCH_WEEKS}</span></td>
         <td class="num" style="${w.last_stock <= 0 ? 'color:var(--rd);font-weight:700' : ''}">${fmtN(w.last_stock)}</td>
@@ -2199,7 +2233,7 @@
   }
   function openImg(sku){
     const x = S.bySku[sku] || S.watch.find(w => w.sku === sku); if (!x || !x.image_url) return;
-    $('rp2LbImg').src = x.image_url; $('rp2LbCap').textContent = x.name || sku;
+    $('rp2LbImg').src = x.image_url; $('rp2LbCap').textContent = x.name ? cbNiceName(x.name) : sku;
     $('rp2Lb').classList.add('open');
   }
   function closeImg(){ $('rp2Lb').classList.remove('open'); }
