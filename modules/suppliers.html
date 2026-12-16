@@ -483,7 +483,12 @@ td.sc-moq-td.zero{color:var(--text4,#94a3b8)}
 .sc-allcat-body{flex:1;overflow:auto;min-height:0}
 .sc-allcat-body::-webkit-scrollbar{width:4px;height:4px}
 .sc-allcat-body::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
-.sc-allcat-table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:800px}
+.sc-allcat-table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}
+/* fits the space it has: no sideways scroll — the product name takes what's left, long text ends in … (full text on hover) */
+#scAllCatBody{overflow-x:hidden}
+.sc-allcat-table td{overflow:hidden}
+.sc-allcat-table th:last-child,.sc-allcat-table td:last-child{padding-left:4px;padding-right:10px;text-align:center}
+.sc-allcat-table td .sc-pn{overflow:hidden;text-overflow:ellipsis}
 .sc-allcat-table thead{position:sticky;top:0;z-index:2}
 .sc-allcat-table th{background:var(--surface);padding:9px 14px;text-align:left;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.55px;color:var(--text4);border-bottom:2px solid var(--border);white-space:nowrap;}
 .sc-allcat-table td{padding:9px 14px;border-bottom:1px solid var(--border2);color:var(--text2);vertical-align:middle}
@@ -3015,6 +3020,8 @@ function closeAllCatalog(){
   _acAllData=[];
 }
 
+let _acFitT=null;
+window.addEventListener('resize',()=>{clearTimeout(_acFitT);_acFitT=setTimeout(()=>{const o=document.getElementById('scAllCatOverlay');if(o&&o.classList.contains('open')&&document.querySelector('.sc-allcat-table'))renderAllCatalog();},200);});
 function renderAllCatalog(){
   if(typeof window.acPage==='number')acPage=window.acPage;
   const q=(document.getElementById('scAllCatSearch').value||'').toLowerCase().trim();
@@ -3030,9 +3037,21 @@ function renderAllCatalog(){
   const body=document.getElementById('scAllCatBody');
   if(!total){body.innerHTML=scFltActive('ac')?`<div class="sc-state"><p>No products match these filters</p><button type="button" class="sc-flt-clear-big" onclick="scFltClear('ac')">Clear filters</button></div>`:'<div class="sc-state"><p>No products found</p></div>';return;}
   const acMoqW=scMoqColW(display,'moq'),acMoq=acMoqW>0;
+  // Fit the table to the space it has (no sideways scroll): fixed columns keep their widths when there's room and
+  // scale down together on narrow screens, the product name always keeps at least ~240px
+  const acAvail=(body.clientWidth||1000)-2;
+  // columns that can give up space on narrow screens, down to a floor; Cost, Status and the delete button keep full size
+  const acCols={ean:[152,124],cat:[120,72],sup:[120,82],moq:[acMoq?acMoqW:0,acMoq?Math.min(acMoqW,62):0],agent:[90,62]};
+  const acKeep=94+124+40+(acBulkMode?32:0);
+  let acNeed=Object.values(acCols).reduce((t,c)=>t+c[0],0)+acKeep+240-acAvail;   // 240: room for the product name
+  const acW={};
+  const acSlack=Object.values(acCols).reduce((t,c)=>t+(c[0]-c[1]),0);
+  Object.entries(acCols).forEach(([k,[w,min]])=>{acW[k]=acNeed>0&&acSlack>0?Math.max(min,Math.round(w-(w-min)*Math.min(1,acNeed/acSlack))):w;});
+  const aw=k=>(typeof k==='number'?k:acW[k])+'px';
+  const acNCols=8+(acMoq?1:0)+(acBulkMode?1:0);   // spacer rows must span exactly this many, or the browser adds a phantom column
   let html=`<table class="sc-allcat-table"><thead><tr>
     ${acBulkMode?'<th style="width:32px"><input type="checkbox" class="sc-row-cb" onchange="document.querySelectorAll(\'.sc-ac-cb-item\').forEach(c=>{c.checked=this.checked;if(c.checked)acSelectedIds.add(c.dataset.id);else acSelectedIds.delete(c.dataset.id)});updateAcBulkCount()"></th>':''}
-    <th style="width:152px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th>${acMoq?`<th class="sc-moq-th" style="width:${acMoqW}px;min-width:${acMoqW}px;max-width:${acMoqW}px">MOQ</th>`:''}<th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
+    <th style="width:${aw('ean')}">EAN</th><th>Product Name</th><th style="width:${aw('cat')}">Category</th><th style="width:${aw('sup')}">Supplier</th>${acMoq?`<th class="sc-moq-th" style="width:${aw('moq')}">MOQ</th>`:''}<th style="width:94px">Cost</th><th style="width:124px">Status</th><th style="width:${aw('agent')}">Agent</th><th style="width:40px"></th>
   </tr></thead><tbody>`;
   const eanGroups={};
   display.forEach(r=>{
@@ -3067,7 +3086,7 @@ function renderAllCatalog(){
         <td style="vertical-align:top;padding-top:10px">
     ${scEanHtml(r.ean)}${scMetaTags(r,'ac')}
   </td>
-        <td class="sc-pn-td" style="max-width:200px"><div class="sc-pn" title="${esc(cbNiceName(r.product_name||''))}">${esc(cbNiceName(r.product_name||'—'))}</div>${scPxCell(r)}</td>
+        <td class="sc-pn-td"><div class="sc-pn" title="${esc(cbNiceName(r.product_name||''))}">${esc(cbNiceName(r.product_name||'—'))}</div>${scPxCell(r)}</td>
         <td style="font-size:11.5px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.category||'').trim())}">${esc((r.category||'').trim()||'—')}</td>
         <td style="font-size:11.5px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.supplier_name||'—')}</td>
         ${acMoq?scMoqCell(r):''}
@@ -3088,7 +3107,7 @@ function renderAllCatalog(){
       </tr>`;
     });
     if(isGroup){
-      html+=`<tr><td colspan="10" style="padding:0;height:4px;background:transparent;border:none"></td></tr>`;
+      html+=`<tr><td colspan="${acNCols}" style="padding:0;height:4px;background:transparent;border:none"></td></tr>`;
     }
   });
   html+='</tbody></table>';
