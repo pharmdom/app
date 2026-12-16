@@ -1536,11 +1536,7 @@ function _debounce(fn, wait) {
         <button class="cb-dr-cal-nav" onclick="window.cbCalNav(1)">›</button>
       </div>
       <div class="cb-dr-cal-dow"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
-      <div class="cb-dr-cal-grid">${cells}</div>
-      <div class="cb-dr-cal-footer">
-        <span class="cb-dr-cal-range">${_cbCalStart?fmtDate(_cbCalStart):'Start'} → ${_cbCalEnd?fmtDate(_cbCalEnd):'End'}</span>
-        <button class="cb-btn cb-btn-green" style="padding:5px 10px;" ${!_cbCalStart?'disabled':''} onclick="window.cbApplyCustomRange()">Apply</button>
-      </div>`;
+      <div class="cb-dr-cal-grid">${cells}</div>`;
   }
   function _renderCbDateRangeMenu() {
     const el=document.getElementById('cbDrPresets');
@@ -1572,6 +1568,9 @@ function _debounce(fn, wait) {
     else if (iso<_cbCalStart) { _cbCalEnd=_cbCalStart; _cbCalStart=iso; }
     else { _cbCalEnd=iso; }
     _renderCbDrCalendar();
+    // filters straight away (no Apply): the first day picked on its own, then the range once the end day is picked
+    clearTimeout(window._cbCalApplyT);
+    window._cbCalApplyT = setTimeout(() => window.cbApplyCustomRange(), 250);
   };
   window.cbApplyCustomRange = function() {
     if (!_cbCalStart) return;
@@ -4177,7 +4176,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
     const field = _dl.mode === 'purchased' ? 'when purchased' : 'when added to the basket';
     return `<div class="dl-chips" id="cbfDateChips"><button type="button" class="dl-chip${!r ? ' on' : ''}" onclick="window.cbSetDatePreset('all')">All time</button>${CB_DR_PRESETS.map(p => `<button type="button" class="dl-chip${r && r.key === p.key ? ' on' : ''}" onclick="window.cbSetDatePreset('${p.key}')">${escH(p.label)}</button>`).join('')}</div>
       <div class="cb-dr-cal" id="cbDrCal"></div>
-      <div class="dl-hint">By ${field}. Pick a start and an end day, then Apply.</div>`;
+      <div class="dl-hint">By ${field}. Click a day, or a start day then an end day.</div>`;
   }
   // after the date changes: refresh the dropdown too (Purchased loads that period's lines)
   window._cbfDateChanged = async function() {
