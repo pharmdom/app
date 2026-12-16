@@ -527,6 +527,13 @@
     display: flex; align-items: center; justify-content: center;
     font-size: 11px; font-weight: 700;
   }
+  img.cb-zoom{cursor:zoom-in}
+  #cbLightbox{position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.82);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:32px;backdrop-filter:blur(3px)}
+  #cbLightbox.on{display:flex}
+  #cbLightbox img{max-width:min(900px,100%);max-height:calc(100% - 60px);object-fit:contain;border-radius:12px;background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+  #cbLightbox .cap{color:#e2e8f0;font-size:13px;font-weight:600;text-align:center;max-width:720px}
+  #cbLightbox .x{position:absolute;top:16px;right:20px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;line-height:1;cursor:pointer}
+  #cbLightbox .x:hover{background:rgba(255,255,255,.26)}
   .cb-avatar img {
     position: absolute; inset: 0; width: 100%; height: 100%;
     object-fit: contain; border-radius: 8px;
@@ -1602,6 +1609,18 @@ function _debounce(fn, wait) {
   }
 
   /* ── PAGED FETCHERS ── */
+  // New lines have no stored image: look the EAN (code) up in Veeqo order images (read-only, cached per visit)
+  const _cbNLImgCache = {};
+  async function _cbAttachNLImages(rows) {
+    try {
+      const need = [...new Set(rows.map(p => (p.code||'').trim()).filter(c => c && !(c in _cbNLImgCache)))];
+      if (need.length) {
+        const { data, error } = await sb.rpc('veeqo_images_for_eans', { p_eans: need });
+        if (!error) { need.forEach(c => _cbNLImgCache[c] = null); (data||[]).forEach(r => { _cbNLImgCache[r.ean] = r.image_url; }); }
+      }
+      rows.forEach(p => { const u = _cbNLImgCache[(p.code||'').trim()]; if (u && !p.image_url) p.image_url = u; });
+    } catch(e) { /* images are optional */ }
+  }
   async function _cbFetchNLPage(pageIndex) {
     const from = pageIndex*CB_PAGE_SIZE, to = from+CB_PAGE_SIZE-1;
                const cols = _cbTab==='purchased'
@@ -1614,7 +1633,9 @@ function _debounce(fn, wait) {
     if (error) { console.warn('CB sourcing page:', error); return []; }
     const rows = data||[];
     _cbNLDone = rows.length < CB_PAGE_SIZE;
-    return rows.filter(p=>!(p.sourcing_approvals||[]).some(a=>a.status==='rejected'));
+    const out = rows.filter(p=>!(p.sourcing_approvals||[]).some(a=>a.status==='rejected'));
+    await _cbAttachNLImages(out);
+    return out;
   }
 
 async function _cbFetchReplPage(pageIndex) {
@@ -2035,7 +2056,7 @@ const imgUrl = p.image_url || '';
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
         <div class="cb-drawer-top">
-          <div class="cb-drawer-img">${imgUrl?`<img src="${escA(imgUrl)}" alt="" onerror="this.style.display='none'">`:''}${escH(heroIni)}</div>
+          <div class="cb-drawer-img">${imgUrl?`<img class="cb-zoom" src="${escA(imgUrl)}" alt="" title="View image" data-cap="${escA(name||'')}" onclick="event.stopPropagation();window.cbOpenImg(this.src,this.dataset.cap)" onerror="this.style.display='none'">`:''}${escH(heroIni)}</div>
           <div class="cb-drawer-top-text">
                         <div style="display:flex;gap:5px;margin-bottom:5px;">
               <div class="cb-drawer-badge ${badgeCls}">${badgeTxt}</div>
@@ -2980,8 +3001,12 @@ if (_drawerItem) { _drawerItem.data.order_qty=qty; _renderCbDrawer(); }
   };
                                                   
 /* ── MAIN RENDER ── */
+  let _cbImgCatchup = false;
   window.renderCentralBasket = async function(opts) {
     opts = opts || {};
+    // once per visit: replenishment lines still without an image get the Veeqo one for their EAN
+    if (!_cbImgCatchup) { _cbImgCatchup = true;
+      try { sb.rpc('basket_fill_veeqo_images').then(({ data }) => { if (data > 0) window.renderCentralBasket(); }).catch(() => {}); } catch(e) {} }
     const body = document.getElementById('cbBody');
     if (!body) return;
 
@@ -3149,9 +3174,23 @@ const CB_AVATAR_COLORS = ['#6366f1','#ef4444','#10b981','#f59e0b','#3b82f6','#8b
    const ini = (name||'?').split(' ').filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('');
    return `<div class="cb-supplier-avatar" style="background:${color};">${escH(ini)}</div>`;
  }
- function _avatar(imgUrl, name, cls) {
+ // Full-size image viewer (click any product image)
+window.cbOpenImg = function(url, cap) {
+  if (!url) return;
+  let lb = document.getElementById('cbLightbox');
+  if (!lb) {
+    lb = document.createElement('div'); lb.id = 'cbLightbox';
+    lb.innerHTML = '<button class="x" aria-label="Close">&times;</button><img alt=""><div class="cap"></div>';
+    lb.addEventListener('click', e => { if (e.target.tagName !== 'IMG') lb.classList.remove('on'); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.classList.remove('on'); });
+    document.body.appendChild(lb);
+  }
+  lb.querySelector('img').src = url; lb.querySelector('.cap').textContent = cap || '';
+  lb.classList.add('on');
+};
+function _avatar(imgUrl, name, cls) {
   const ini = (name||'?').split(' ').filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('');
-    return `<div class="cb-avatar ${cls}">${imgUrl?`<img src="${escA(imgUrl)}" alt="" onerror="this.style.display='none'">`:''}${escH(ini)}</div>`;
+    return `<div class="cb-avatar ${cls}">${imgUrl?`<img class="cb-zoom" src="${escA(imgUrl)}" alt="" title="View image" data-cap="${escA(name||'')}" onclick="event.stopPropagation();window.cbOpenImg(this.src,this.dataset.cap)" onerror="this.style.display='none'">`:''}${escH(ini)}</div>`;
   }
 
 
