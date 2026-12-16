@@ -1305,6 +1305,42 @@ function pDone(){clearInterval(_pt);const b=document.getElementById('scPbar');b.
 /* ── HELPERS ── */
 function getCatalogEffectiveCost(r){ return r.cost; }
 function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+/* Product names shown in one consistent style (same rules as the Basket, Sourcing, Listing, Offers and Test). Display only. */
+const CB_KEEP_CAPS = new Set(['APA','SPF','XL','XXL','XS','UK','UV','LED','USB','TV','DIY','PH','BB','CC','HD','UHD','AAA','AA','UHT','PVC','BBQ','VIP','IPL','EDP','EDT','CBD','FX','GB','EU','USA','NHS','LCD','VAT','SOS','PM','UHT','DHA','MCT','CBD','ACV']);
+const CB_SMALL = new Set(['and','or','of','for','with','in','on','the','a','an','to','by','at','per','from']);
+const CB_SEP = /(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)/;
+  const cbIsUnit = w => /^\d/.test(w) || /^[xX]\d+$/.test(w);   // 200ml, 90g, 15's, 4x6, 4pk, 3+, x12
+function cbNiceName(raw) {
+    let s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!s || s === '—') return s;
+    const parts = s.split(CB_SEP);
+    // judge the name's casing on its words only (sizes like 50ML / x6 don't count); mostly-capitals counts as capitals
+    const letters = parts.filter(w => w && !CB_SEP.test(w) && !cbIsUnit(w)).join('').replace(/[^A-Za-z]/g, '');
+    const up = (letters.match(/[A-Z]/g) || []).length;
+    const allUpper = letters.length > 0 && up / letters.length >= 0.8;
+    const allLower = letters.length > 0 && up === 0;
+    let first = true;
+    const title = w => (w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .replace(/'([a-z])([a-z]+)/g, (m, c, r) => r.length >= 1 && !(c === 's' && !r) ? "'" + c.toUpperCase() + r : m);   // L'Oreal, O'Neill
+    const out = parts.map(w => {
+      if (!w || CB_SEP.test(w) && /^(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)$/.test(w)) return w;
+      const isFirst = first; first = false;
+      if (cbIsUnit(w)) return w.toLowerCase().replace(/^(\d+(?:\.\d+)?)l$/, '$1L').replace(/^(\d+)w$/, '$1W');   // 1.5L, 31W (washes)   // sizes lower case; litres as L
+      if (/^[xX]$/.test(w)) return 'x';                                                // 4 x 90g
+      if (/^[A-Za-z]$/.test(w)) return w.toUpperCase();                                // N/A, (C), T/Paste
+      if (CB_KEEP_CAPS.has(w.toUpperCase())) return w.toUpperCase();
+      if (/[A-Za-z]/.test(w) && /\d/.test(w)) return w.toUpperCase();                // codes like PM125, B12, Q10
+      const wl = w.replace(/[^A-Za-z]/g, '');
+      const wUp = wl && wl === wl.toUpperCase(), wLo = wl && wl === wl.toLowerCase();
+      if (!allUpper && !allLower && !wUp && !wLo) return w;           // deliberately mixed (TRESemme, iPhone)
+      if (!allUpper && !allLower && wUp && wl.length <= 3) return w;  // short code inside a mixed name (PM125)
+      if (!isFirst && CB_SMALL.has(w.toLowerCase())) return w.toLowerCase();
+      return title(w);
+    }).join('');
+    return out.replace(/'S\b/g, "'s");
+  }
+window.cbNiceName = cbNiceName;
+
 /* Cost cell: the price pill, plus the upload's text (e.g. TBC) when the file had words instead of a price */
 function scCostCell(r,cost,priceIndicator){
   const note=r.cost_note?String(r.cost_note):'';
@@ -1820,7 +1856,7 @@ function downloadInsightPDF(type,sid){
       const pctStr=pct?` (${ind}${pct}%)`:'';
       return`<tr>
         <td style="font-family:monospace;font-size:11px">${esc(r.ean||'—')}</td>
-        <td>${esc(r.product_name||'—')}</td>
+        <td>${esc(cbNiceName(r.product_name||'—'))}</td>
         <td>${esc(r.supplier_name||supName)}</td>
         <td style="font-family:monospace">£${parseFloat(r.old_cost||0).toFixed(2)}</td>
         <td style="font-family:monospace;font-weight:700;color:${col}">£${parseFloat(r.cost||0).toFixed(2)}${pctStr}</td>
@@ -1828,7 +1864,7 @@ function downloadInsightPDF(type,sid){
     }else{
       return`<tr>
         <td style="font-family:monospace;font-size:11px">${esc(r.ean||'—')}</td>
-        <td>${esc(r.product_name||'—')}</td>
+        <td>${esc(cbNiceName(r.product_name||'—'))}</td>
         <td>${esc(r.supplier_name||supName)}</td>
         <td style="font-family:monospace">—</td>
         <td style="font-family:monospace;font-weight:700;color:#0b7a42">£${parseFloat(r.cost||0).toFixed(2)} ✓ New</td>
@@ -2160,7 +2196,7 @@ html+=`<tr data-kid="${id}" style="animation-delay:${Math.min(i,20)*0.02}s">
 <td style="vertical-align:top;padding-top:10px;padding-left:10px;padding-right:8px">
   ${scEanHtml(ean)}${scMetaTags(r)}
 </td>
-      <td class="sc-pn-td" style="max-width:0"><div class="sc-pn" title="${esc(r.product_name||'')}">${esc(r.product_name||'—')}</div>${scPxCell(r)}</td>
+      <td class="sc-pn-td" style="max-width:0"><div class="sc-pn" title="${esc(cbNiceName(r.product_name||''))}">${esc(cbNiceName(r.product_name||'—'))}</div>${scPxCell(r)}</td>
       ${moqW?(colMode==='stock'?scStockCell(r):scMoqCell(r)):''}
       <td>${scCostCell(r,cost,priceIndicator)}</td>
       <td>
@@ -2172,7 +2208,7 @@ html+=`<tr data-kid="${id}" style="animation-delay:${Math.min(i,20)*0.02}s">
       </td>
       <td id="agent_${id}" style="font-size:11px;color:var(--text3);max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.agent||'')}">${esc(scFirstName(r.agent))}</td>
       <td>
-        <button class="sc-del-btn" onclick="event.stopPropagation();confirmDelProd('${id}','${esc(r.product_name||'')}')">
+        <button class="sc-del-btn" onclick="event.stopPropagation();confirmDelProd('${id}','${esc(cbNiceName(r.product_name||''))}')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
         </button>
       </td>
@@ -2396,10 +2432,10 @@ function scShowEanReject(row,others){
   const item=r=>{
     const done=r.status==='Rejected';
     const nm=supName(r);const[bg,co]=avColors(nm);
-    return `<label class="rj-row${done?' done':''}" title="${esc(r.product_name||'')}">
+    return `<label class="rj-row${done?' done':''}" title="${esc(cbNiceName(r.product_name||''))}">
       <input type="checkbox" value="${esc(String(r.id))}"${done?' disabled':' checked'}>
       <span class="rj-av" style="background:${bg};color:${co}">${esc(initials(nm))}</span>
-      <span class="rj-txt"><b>${esc(nm)}</b><span>${esc(r.product_name||'')}</span></span>
+      <span class="rj-txt"><b>${esc(nm)}</b><span>${esc(cbNiceName(r.product_name||''))}</span></span>
       ${badge(r.status)}
       <span class="rj-pr">${money(r.cost)}</span>
     </label>`;};
@@ -2412,7 +2448,7 @@ function scShowEanReject(row,others){
       <div class="rj-row rj-this">
         <span class="rj-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
         <span class="rj-av" style="background:${tbg};color:${tco}">${esc(initials(thisName))}</span>
-        <span class="rj-txt"><b>${esc(thisName)}</b><span>${esc(row.product_name||'')}</span></span>
+        <span class="rj-txt"><b>${esc(thisName)}</b><span>${esc(cbNiceName(row.product_name||''))}</span></span>
         <span class="rj-st rj">Rejected</span>
         <span class="rj-pr">${money(row.cost)}</span>
       </div>
@@ -2615,7 +2651,7 @@ async function openCatalogSourcingModal(row){
     <div class="apw-panel active" data-apw="0">
       ${apwIntro(0)}
       <div class="src-grid2">
-        <div class="src-group src-full"><label class="src-lbl">Product Name *</label><input class="src-inp" id="catsrc_productName" value="${esc(row.product_name||'')}"></div>
+        <div class="src-group src-full"><label class="src-lbl">Product Name *</label><input class="src-inp" id="catsrc_productName" value="${esc(cbNiceName(row.product_name||''))}"></div>
         <div class="src-group"><label class="src-lbl">Agent</label><div class="src-prefill">${esc(agentName||'—')}</div><input type="hidden" id="catsrc_agent" value="${esc(agentName||'')}"></div>
         <div class="src-group"><label class="src-lbl">Fulfillment *</label><select class="src-inp" id="catsrc_fulfillment"><option value="">Select…</option><option>FBM</option><option>FBA</option></select></div>
         <div class="src-group"><label class="src-lbl">SAS Combined Sales *</label><input class="src-inp" id="catsrc_keepa" placeholder="e.g. 120"></div>
@@ -3031,7 +3067,7 @@ function renderAllCatalog(){
         <td style="vertical-align:top;padding-top:10px">
     ${scEanHtml(r.ean)}${scMetaTags(r,'ac')}
   </td>
-        <td class="sc-pn-td" style="max-width:200px"><div class="sc-pn" title="${esc(r.product_name||'')}">${esc(r.product_name||'—')}</div>${scPxCell(r)}</td>
+        <td class="sc-pn-td" style="max-width:200px"><div class="sc-pn" title="${esc(cbNiceName(r.product_name||''))}">${esc(cbNiceName(r.product_name||'—'))}</div>${scPxCell(r)}</td>
         <td style="font-size:11.5px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.category||'').trim())}">${esc((r.category||'').trim()||'—')}</td>
         <td style="font-size:11.5px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.supplier_name||'—')}</td>
         ${acMoq?scMoqCell(r):''}
@@ -3045,7 +3081,7 @@ function renderAllCatalog(){
         </td>
         <td id="ac_agent_${rid}" style="font-size:11px;color:var(--text3)" title="${esc(r.agent||'')}">${esc(scFirstName(r.agent))}</td>
         <td>
-          <button class="sc-del-btn" onclick="confirmDelProd('${rid}','${esc(r.product_name||'')}')">
+          <button class="sc-del-btn" onclick="confirmDelProd('${rid}','${esc(cbNiceName(r.product_name||''))}')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
           </button>
         </td>
@@ -3643,7 +3679,7 @@ function showImportConfirm(newCount,updates,skipped,incomplete,onConfirm,onCance
     const col=diff>0?'#b91c1c':'#0b7a42';
     const pctStr=pct?` (${dir}${pct}%)`:'';
     updateRows+=`<tr>
-      <td style="font-size:11.5px;color:var(--text2);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(u.row.product_name||u.row.ean||'—')}</td>
+      <td style="font-size:11.5px;color:var(--text2);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(u.row.product_name?cbNiceName(u.row.product_name):(u.row.ean||'—'))}</td>
       <td style="font-family:var(--mono);font-size:11px;color:var(--text3)">${esc(String(u.row.ean||''))}</td>
       <td style="font-size:11.5px;color:var(--text3)">£${u.oldCost.toFixed(2)}</td>
       <td style="font-size:11.5px;font-weight:700;color:${col}">£${u.newCost.toFixed(2)}<span style="font-size:10px;font-weight:600">${pctStr}</span></td>
@@ -5002,7 +5038,7 @@ async function doDownloadCatalog(){
     data.sort((a,b)=>String(a.supplier_name||'').localeCompare(String(b.supplier_name||''))||String(a.product_name||'').localeCompare(String(b.product_name||'')));
     const header=cols.join(',');
     const rows=data.map(r=>cols.map(c=>{
-      const v=String(r[c]??'');
+      const v=c==='product_name'?cbNiceName(String(r[c]??'')):String(r[c]??'');
       return v.includes(',')||v.includes('"')||v.includes('\n')?'"'+v.replace(/"/g,'""')+'"':v;
     }).join(','));
     const csv='﻿'+[header,...rows].join('\n');
