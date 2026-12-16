@@ -364,6 +364,42 @@ const STAGE_CHECK_FIELDS = [
 function toBool(v)  { return v===true||v==='true'||v==='Yes'||v==='yes'||v===1; }
 function fmt(v)     { const n=parseFloat(v); return isNaN(n)?'—':n.toFixed(2); }
 function esc(s)     { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+/* Product names shown in one consistent style (same rules as the Basket and Sourcing). Display only — a stored
+   name changes only if someone edits the Listing Name box and saves. */
+const CB_KEEP_CAPS = new Set(['APA','SPF','XL','XXL','XS','UK','UV','LED','USB','TV','DIY','PH','BB','CC','HD','UHD','AAA','AA','UHT','PVC','BBQ','VIP','IPL','EDP','EDT','CBD','FX','GB','EU','USA','NHS','LCD','VAT','SOS','PM','UHT','DHA','MCT','CBD','ACV']);
+const CB_SMALL = new Set(['and','or','of','for','with','in','on','the','a','an','to','by','at','per','from']);
+const CB_SEP = /(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)/;
+  const cbIsUnit = w => /^\d/.test(w) || /^[xX]\d+$/.test(w);   // 200ml, 90g, 15's, 4x6, 4pk, 3+, x12
+function cbNiceName(raw) {
+    let s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!s || s === '—') return s || '—';
+    const parts = s.split(CB_SEP);
+    // judge the name's casing on its words only (sizes like 50ML / x6 don't count); mostly-capitals counts as capitals
+    const letters = parts.filter(w => w && !CB_SEP.test(w) && !cbIsUnit(w)).join('').replace(/[^A-Za-z]/g, '');
+    const up = (letters.match(/[A-Z]/g) || []).length;
+    const allUpper = letters.length > 0 && up / letters.length >= 0.8;
+    const allLower = letters.length > 0 && up === 0;
+    let first = true;
+    const title = w => (w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .replace(/'([a-z])([a-z]+)/g, (m, c, r) => r.length >= 1 && !(c === 's' && !r) ? "'" + c.toUpperCase() + r : m);   // L'Oreal, O'Neill
+    const out = parts.map(w => {
+      if (!w || CB_SEP.test(w) && /^(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)$/.test(w)) return w;
+      const isFirst = first; first = false;
+      if (cbIsUnit(w)) return w.toLowerCase().replace(/^(\d+(?:\.\d+)?)l$/, '$1L');   // sizes lower case; litres as L
+      if (/^[A-Za-z]$/.test(w)) return w.toUpperCase();                                // N/A, (C), T/Paste
+      if (CB_KEEP_CAPS.has(w.toUpperCase())) return w.toUpperCase();
+      if (/[A-Za-z]/.test(w) && /\d/.test(w)) return w.toUpperCase();                // codes like PM125, B12, Q10
+      const wl = w.replace(/[^A-Za-z]/g, '');
+      const wUp = wl && wl === wl.toUpperCase(), wLo = wl && wl === wl.toLowerCase();
+      if (!allUpper && !allLower && !wUp && !wLo) return w;           // deliberately mixed (TRESemme, iPhone)
+      if (!allUpper && !allLower && wUp && wl.length <= 3) return w;  // short code inside a mixed name (PM125)
+      if (!isFirst && CB_SMALL.has(w.toLowerCase())) return w.toLowerCase();
+      return title(w);
+    }).join('');
+    return out.replace(/'S\b/g, "'s");
+  }
+window.cbNiceName = cbNiceName;
+
 function ea(s)      { return String(s||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function fmtDate(d) { return d ? new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}) : ''; }
 function daysAgo(d) { if(!d) return null; return Math.floor((Date.now()-new Date(d).getTime())/86400000); }
@@ -634,7 +670,7 @@ function showListedTable() {
         const v = row[c];
         if (boolCols.includes(c))  return '<td class="' + (toBool(v)?'bool-yes':'bool-no') + '">' + (toBool(v)?'Yes':'No') + '</td>';
         if (moneyCols.includes(c)) { const n=parseFloat(v); return '<td>' + (isNaN(n)?'—':'£'+n.toFixed(2)) + '</td>'; }
-        return '<td>' + esc(v||'—') + '</td>';
+        return '<td>' + esc((c === 'listing_name' ? cbNiceName(v||'—') : v)||'—') + '</td>';
       }).join('') + '</tr>';
     });
   }
@@ -674,7 +710,7 @@ function exportNeedsListing(scope) {
     const t = typeof v === 'object' ? JSON.stringify(v) : String(v);
     return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
   };
-  const csv = [cols.join(','), ...rows.map(r => cols.map(c => cell(r[c])).join(','))].join('\r\n');
+  const csv = [cols.join(','), ...rows.map(r => cols.map(c => cell(c === 'listing_name' && r[c] ? cbNiceName(r[c]) : r[c])).join(','))].join('\r\n');
   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -786,7 +822,7 @@ function renderKanban() {
         card.className = 'kanban-card'; card.draggable = true; card.dataset.id = id;
         const salesVal = parseFloat(row.sales);
         card.innerHTML =
-          '<div class="kanban-card-name">' + esc(row.listing_name||'—') + '</div>'
+          '<div class="kanban-card-name">' + esc(cbNiceName(row.listing_name||'—')) + '</div>'
           + '<div class="kanban-card-meta"><span class="kanban-card-asin">' + esc(row.asins||'') + '</span>'
           + (row.date ? '<span class="kanban-card-date-dot"></span><span class="kanban-card-date">' + esc(fmtDate(row.date)) + '</span>' : '')
           + '</div>'
@@ -863,7 +899,7 @@ function refreshCard(id) {
   if (!card) return;
   const salesVal = parseFloat(row.sales);
   card.innerHTML =
-    '<div class="kanban-card-name">' + esc(row.listing_name||'—') + '</div>'
+    '<div class="kanban-card-name">' + esc(cbNiceName(row.listing_name||'—')) + '</div>'
     + '<div class="kanban-card-meta"><span class="kanban-card-asin">' + esc(row.asins||'') + '</span>'
     + (row.date ? '<span class="kanban-card-date-dot"></span><span class="kanban-card-date">' + esc(fmtDate(row.date)) + '</span>' : '')
     + '</div>'
@@ -914,7 +950,7 @@ function renderDrawer(row) {
     + stageBadge
     + (row.date ? daysBadgeHtml(row.date) + '<span class="drawer-top-date">' + esc(fmtDate(row.date)) + '</span>' : '')
     + '</div>'
-    + '<div class="drawer-product-name">' + esc(row.listing_name||'—') + '</div>'
+    + '<div class="drawer-product-name">' + esc(cbNiceName(row.listing_name||'—')) + '</div>'
     + '<div class="drawer-meta-row">'
     + '<span class="drawer-product-asin">' + esc(row.asins||'') + '</span>'
     + '<span style="display:inline-flex;align-items:center;padding:1px 9px;border-radius:100px;background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.25);font-size:9.5px;font-weight:700;color:rgba(96,165,250,.85);">Ideal price range: £13 – £18</span>'
@@ -941,7 +977,7 @@ function renderDrawer(row) {
   if (activeDrawerTab === 'overview') {
     body += sec('Listing Info')
       + '<div class="info-grid">'
-      + '<div class="info-card" style="grid-column:1/-1"><label>Listing Name</label><input type="text" class="edit-input" value="' + esc(row.listing_name||'') + '" onblur="saveField(\'' + ea(id) + '\',\'listing_name\',this.value)"></div>'
+      + '<div class="info-card" style="grid-column:1/-1"><label>Listing Name</label><input type="text" class="edit-input" value="' + esc(row.listing_name ? cbNiceName(row.listing_name) : '') + '" onblur="if(this.value!==this.defaultValue)saveField(\'' + ea(id) + '\',\'listing_name\',this.value)"></div>'
       + editCard(id,'supplier_name',row.supplier_name||'','text','Supplier Name')
       + editCard(id,'code',row.code||'','text','EAN')
       + (stage==='ready'||stage==='listed' ? boolCard(id,'arrived',row.arrived,'Delivery Received') : '')
