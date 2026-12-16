@@ -362,6 +362,15 @@
 #rp2 .a2-eq{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;font-size:11px;color:var(--tx3);align-items:center}
 #rp2 .a2-eq span{background:var(--sf2);border:1px solid var(--bd2);border-radius:6px;padding:1px 6px;white-space:nowrap}
 #rp2 .a2-eq span b{color:var(--tx);font-weight:700}
+#rp2 .a2-eq span.st{background:#fff7ed;border-color:#fed7aa;color:#c2410c}
+#rp2 .a2-eq span.st b{color:#9a3412}
+#rp2 .a2-eq span.in{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+#rp2 .a2-eq span.in b{color:#1e3a8a}
+#rp2 .a2-eq span i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:0}
+#rp2 .a2-eq span.st i{background:#f97316}
+#rp2 .a2-eq span.in i{background:#3b82f6}
+#rp2 svg.ring .cov.st{stroke:#f97316}
+#rp2 svg.ring .cov.in{stroke:#3b82f6}
 #rp2 .a2-eq span.dd{display:inline-flex;align-items:center;gap:3px;padding:1px 6px 1px 2px}
 #rp2 .a2-days{position:relative;display:inline-flex;align-items:center;cursor:pointer}
 #rp2 .a2-days select{appearance:none;-webkit-appearance:none;border:1px solid #c7d4fb;background:#eef3ff;color:var(--ac);font:inherit;font-size:11px;font-weight:800;border-radius:5px;padding:0 15px 0 6px;height:18px;line-height:16px;cursor:pointer;outline:none;font-variant-numeric:tabular-nums}
@@ -1679,6 +1688,12 @@
       : oos ? '<text x="56" y="54" text-anchor="middle" class="big crit" style="font-size:16px">Out of</text><text x="56" y="71" text-anchor="middle" class="big crit" style="font-size:16px">stock</text>'
       : dl == null ? '<text x="56" y="60" text-anchor="middle" class="big none">No sales</text>'
       : `<text x="56" y="59" text-anchor="middle" class="big ${dlCls}">${fmtN(dl, dl < 10 ? 1 : 0)}</text><text x="56" y="76" text-anchor="middle" class="cap">days left</text>`;
+    // Coverage ring: the full ring is the need for the chosen cover; orange = stock, blue = incoming PO, the gap = still to order
+    const covOn = !isWatchOnly && !noData && need != null && need > 0;
+    const stk = Math.max(0, Number(x.current_stock) || 0), inc = Math.max(0, Number(x.incoming) || 0);
+    const fS = covOn ? Math.min(1, stk / need) : 0, fI = covOn ? Math.min(1 - fS, inc / need) : 0;
+    const seg = (f, off, cls, tip) => f > 0 ? `<circle class="cov ${cls}" cx="56" cy="56" r="46" fill="none" stroke-width="10" stroke-dasharray="${Math.max(2, f * C - (f < 1 ? 1.5 : 0)).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off * C).toFixed(1)}" transform="rotate(-90 56 56)"><title>${tip}</title></circle>` : '';
+    const covArcs = covOn ? seg(fS, 0, 'st', `Stock ${fmtN(stk)} · ${Math.round(fS * 100)}% of the ${D}-day need`) + seg(fI, fS, 'in', `Incoming ${fmtN(inc)} · ${Math.round(fI * 100)}% of the ${D}-day need`) : '';
     const myPos = S.pos.filter(p => normEan(p.sku) === normEan(x.sku));
     const firstPo = myPos.filter(p => p.expected_date).sort((p, q) => new Date(p.expected_date) - new Date(q.expected_date))[0];
     const o = aOrder(x);
@@ -1696,12 +1711,12 @@
       <div class="a2-top">
         <svg class="ring" viewBox="0 0 112 112" role="img" aria-label="How quickly: ${noData ? 'no stock data' : oos ? 'out of stock' : dl == null ? 'no sales' : fmtN(dl, 1) + ' days left'}">
           <circle class="trk" cx="56" cy="56" r="46" fill="none" stroke-width="10" style="stroke:var(--bd2)"/>
-          ${arcLen ? `<circle class="arc ${dlCls}" cx="56" cy="56" r="46" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="${arcLen.toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 56 56)"/>` : ''}
+          ${covOn ? covArcs : arcLen ? `<circle class="arc ${dlCls}" cx="56" cy="56" r="46" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="${arcLen.toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 56 56)"/>` : ''}
           ${ringTxt}
         </svg>
         <div class="a2-need"><div class="l">How much to order</div>
           ${isWatchOnly ? '<div class="v zero">Check stock</div>' : o > 0 ? `<div class="v">${fmtN(o)}<small>units</small></div>` : '<div class="v zero">Enough stock</div>'}
-          ${isWatchOnly ? '' : `<div class="a2-eq"><span class="dd">${daysPick()}-day need <b>${fmtN(need)}</b></span>−<span>stock <b>${fmtN(x.current_stock)}</b></span>−<span>incoming <b>${fmtN(x.incoming || 0)}</b></span></div>`}
+          ${isWatchOnly ? '' : `<div class="a2-eq"><span class="dd">${daysPick()}-day need <b>${fmtN(need)}</b></span>−<span class="st"><i></i>stock <b>${fmtN(x.current_stock)}</b></span>−<span class="in"><i></i>incoming <b>${fmtN(x.incoming || 0)}</b></span></div>`}
         </div>
       </div>
       <div class="a2-sec"><div class="a2-h">${IC.pound}Paid before${paid.length ? '' : ''}</div>
