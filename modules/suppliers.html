@@ -902,6 +902,13 @@ td.sc-moq-td.zero{color:var(--text4,#94a3b8)}
 .sc-cb-kv .sc-badge{font-size:10.5px}
 .sc-kpi-grid.sc-kpi-3 .sc-kpi:first-child{grid-column:1/-1}
 .sc-cb-kv .sc-badge{white-space:nowrap}
+/* product image column: round thumbnails */
+.sc-img-td{width:46px;padding:6px 4px 6px 10px!important;vertical-align:middle}
+.sc-thumb{position:relative;width:32px;height:32px;border-radius:50%;overflow:hidden;background:#eef2f7;border:1px solid var(--border,#e2e8f0);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.sc-thumb span{font-size:10px;font-weight:700;color:#94a3b8;letter-spacing:.3px}
+.sc-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff}
+.sc-thumb.has{cursor:zoom-in;transition:box-shadow .15s,transform .15s}
+.sc-thumb.has:hover{box-shadow:0 0 0 2px var(--accent-bd,#c7d4fb);transform:scale(1.06)}
 </style>
 
 
@@ -1340,6 +1347,34 @@ function cbNiceName(raw) {
     return out.replace(/'S\b/g, "'s");
   }
 window.cbNiceName = cbNiceName;
+
+/* Product image: round thumbnail (initials when there's no image); click opens it full size */
+function scThumb(r){
+  const ini=String(cbNiceName(r.product_name||'')||'?').split(' ').filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'?';
+  const u=String(r.product_image||'').trim();
+  if(!/^https?:\/\//i.test(u))return `<div class="sc-thumb"><span>${esc(ini)}</span></div>`;
+  return `<div class="sc-thumb has" title="View image" data-cap="${esc(cbNiceName(r.product_name||''))}" onclick="event.stopPropagation();scOpenImg('${esc(u).replace(/'/g,'%27')}',this.dataset.cap)"><span>${esc(ini)}</span><img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove();this.parentNode&&this.parentNode.classList.remove('has')"></div>`;
+}
+function scOpenImg(url,cap){
+  if(!url)return;
+  const old=document.getElementById('scLightbox');if(old)old.remove();
+  const lb=document.createElement('div');lb.id='scLightbox';
+  lb.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:32px;backdrop-filter:blur(3px)';
+  const x=document.createElement('button');x.type='button';x.setAttribute('aria-label','Close');x.textContent='×';
+  x.style.cssText='position:absolute;top:16px;right:20px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;line-height:1;cursor:pointer';
+  const im=document.createElement('img');im.alt='';im.src=url;
+  im.style.cssText='max-width:min(900px,100%);max-height:calc(100% - 60px);object-fit:contain;border-radius:12px;background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.5)';
+  const c=document.createElement('div');c.textContent=cap||'';c.style.cssText='color:#e2e8f0;font-size:13px;font-weight:600;text-align:center;max-width:720px';
+  lb.append(x,im,c);
+  const close=()=>{lb.remove();document.removeEventListener('keydown',onKey,true);clearInterval(watch);};
+  const onKey=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};
+  lb.addEventListener('click',e=>{if(e.target!==im)close();});
+  document.addEventListener('keydown',onKey,true);
+  // if the page is swapped out while it's open, close it too
+  const watch=setInterval(()=>{if(!document.querySelector('.sc-cat-table,.sc-allcat-table,#scAllCatBody'))close();},500);
+  document.body.appendChild(lb);
+}
+window.scOpenImg=scOpenImg;
 
 /* Cost cell: the price pill, plus the upload's text (e.g. TBC) when the file had words instead of a price */
 function scCostCell(r,cost,priceIndicator){
@@ -2156,6 +2191,7 @@ function renderCatalog(){
   let html=`<table class="sc-cat-table" style="table-layout:fixed">
   <colgroup>
     ${bulkSelectMode?'<col style="width:32px">'  :''}
+    <col id="col-img" style="width:46px">
     <col id="col-ean" style="width:${eanW}px">
     <col id="col-name">
     ${moqW?`<col id="col-moq" style="width:${moqW}px">`:''}
@@ -2166,6 +2202,7 @@ function renderCatalog(){
   </colgroup>
   <thead><tr>
     ${bulkSelectMode?'<th style="width:32px"><input type="checkbox" class="sc-row-cb" onchange="document.querySelectorAll(\'.sc-row-cb-item\').forEach(c=>{c.checked=this.checked;if(c.checked)selectedIds.add(c.dataset.id);else selectedIds.delete(c.dataset.id)});updateBulkCount()"></th>':''}
+    <th style="width:46px"></th>
     <th class="resizable-th" style="width:${eanW}px">EAN</th>
     <th class="resizable-th">Product Name</th>
     ${moqW?`<th class="resizable-th sc-moq-th" style="width:${moqW}px">${colMode==='stock'?'Stock':'MOQ'}</th>`:''}
@@ -2193,6 +2230,7 @@ function renderCatalog(){
     }
 html+=`<tr data-kid="${id}" style="animation-delay:${Math.min(i,20)*0.02}s">
       ${bulkSelectMode?`<td><input type="checkbox" class="sc-row-cb sc-row-cb-item" data-id="${id}" ${selectedIds.has(id)?'checked':''} onchange="if(this.checked)selectedIds.add('${id}');else selectedIds.delete('${id}');updateBulkCount()"></td>`:''}
+<td class="sc-img-td">${scThumb(r)}</td>
 <td style="vertical-align:top;padding-top:10px;padding-left:10px;padding-right:8px">
   ${scEanHtml(ean)}${scMetaTags(r)}
 </td>
@@ -3032,7 +3070,7 @@ function renderAllCatalog(){
   const acMoqW=scMoqColW(display,'moq'),acMoq=acMoqW>0;
   let html=`<table class="sc-allcat-table"><thead><tr>
     ${acBulkMode?'<th style="width:32px"><input type="checkbox" class="sc-row-cb" onchange="document.querySelectorAll(\'.sc-ac-cb-item\').forEach(c=>{c.checked=this.checked;if(c.checked)acSelectedIds.add(c.dataset.id);else acSelectedIds.delete(c.dataset.id)});updateAcBulkCount()"></th>':''}
-    <th style="width:152px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th>${acMoq?`<th class="sc-moq-th" style="width:${acMoqW}px;min-width:${acMoqW}px;max-width:${acMoqW}px">MOQ</th>`:''}<th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
+    <th style="width:46px"></th><th style="width:152px">EAN</th><th>Product Name</th><th style="width:120px">Category</th><th style="width:120px">Supplier</th>${acMoq?`<th class="sc-moq-th" style="width:${acMoqW}px;min-width:${acMoqW}px;max-width:${acMoqW}px">MOQ</th>`:''}<th style="width:80px">Cost</th><th style="width:110px">Status</th><th style="width:90px">Agent</th><th style="width:32px"></th>
   </tr></thead><tbody>`;
   const eanGroups={};
   display.forEach(r=>{
@@ -3064,6 +3102,7 @@ function renderAllCatalog(){
       }
       html+=`<tr data-kid="${rid}" style="${groupBg};${leftBorder};${topBorder}">
         ${acBulkMode?`<td><input type="checkbox" class="sc-row-cb sc-ac-cb-item" data-id="${rid}" ${acSelectedIds.has(rid)?'checked':''} onchange="if(this.checked)acSelectedIds.add('${rid}');else acSelectedIds.delete('${rid}');updateAcBulkCount()"></td>`:''}
+        <td class="sc-img-td">${scThumb(r)}</td>
         <td style="vertical-align:top;padding-top:10px">
     ${scEanHtml(r.ean)}${scMetaTags(r,'ac')}
   </td>
