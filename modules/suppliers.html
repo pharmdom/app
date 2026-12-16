@@ -907,14 +907,8 @@ td.sc-moq-td.zero{color:var(--text4,#94a3b8)}
 .sc-cb-kv .sc-badge{font-size:10.5px}
 .sc-kpi-grid.sc-kpi-3 .sc-kpi:first-child{grid-column:1/-1}
 .sc-cb-kv .sc-badge{white-space:nowrap}
-.sc-load-pill{position:fixed;right:22px;bottom:20px;z-index:9600;display:flex;align-items:center;gap:9px;padding:9px 14px;border-radius:100px;background:#0f172a;color:#e2e8f0;font-size:12px;font-weight:600;font-family:var(--font);box-shadow:0 12px 30px -8px rgba(15,23,42,.45);transition:opacity .25s,transform .25s;animation:scPillIn .25s ease}
-.sc-load-pill b{color:#fff;font-variant-numeric:tabular-nums}
-.sc-load-pill .bar{width:84px;height:4px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
-.sc-load-pill .bar i{display:block;height:100%;width:2%;background:#60a5fa;border-radius:4px;transition:width .4s ease}
-.sc-load-pill .sc-spin{border-color:rgba(255,255,255,.25);border-top-color:#fff}
-.sc-load-pill.out{opacity:0;transform:translateY(8px)}
-body:has(#scAllCatOverlay.open) #scLoadPill-sup{display:none}
-body:not(:has(#scAllCatOverlay.open)) #scLoadPill-ac{display:none}
+/* the table on screen while the next page / filter result is on its way */
+#scCatContent.sc-srv-busy .sc-tbl-outer,#scAllCatBody.sc-srv-busy .sc-allcat-table{opacity:.5;transition:opacity .15s;pointer-events:none}
 @keyframes scPillIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 </style>
 
@@ -1459,53 +1453,12 @@ async function selectSupplier(sid){
   renderSupplierCard(s);
   renderSupDropdown();
 
-  const t0=Date.now();
-  const cached=(_acHasFull||_scLoadedSups.has(sid))?allCatalogData.filter(c=>c.supplier_id===sid):[];
-  if(cached.length){
-    // Show what's already loaded straight away; fresh data replaces it in a moment
-    catalogData=cached.sort((a,b)=>String(a.product_name||'').localeCompare(String(b.product_name||'')));
-    renderCatalog();
-    const c0=document.getElementById('scCatCount');c0.style.display='';c0.innerHTML=scStatsHtml(scVisible(catalogData));
-  }else{
-    document.getElementById('scCatContent').innerHTML=`<div class="sc-state"><span class="sc-spin sc-spin-md dark"></span><p>Loading catalog…</p></div>`;
-    document.getElementById('scCatCount').style.display='none';
-  }
-
-  const tok=++_supLoadToken;scLoadPill('sup',0,0,true);
-  let cats;
-  try{
-    cats=await scStreamCatalog(q=>q.eq('supplier_id',sid),(rows,loaded,total,done)=>{
-      if(tok!==_supLoadToken||currentSupId!==sid)return;
-      scLoadPill('sup',loaded,total,done);
-      if(cached.length&&!done)return;               // already showing cached lines: swap in once, at the end
-      catalogData=scMergeLocal(rows.slice(),t0);
-      renderCatalog();
-      const c=document.getElementById('scCatCount');c.style.display='';c.innerHTML=scStatsHtml(scVisible(catalogData));
-    },()=>tok!==_supLoadToken);
-  }catch(e){scLoadPill('sup',0,0,true);toast('Failed to load catalog: '+(e.message||e),'error');return;}
-  if(tok!==_supLoadToken)return;
-  scLoadPill('sup',0,0,true);
-  const freshRows=scMergeLocal(cats||[],t0);
-  _scLoadedSups.add(sid);
-  if(currentSupId!==sid){
-    // user switched supplier while this was loading — just keep the data for later
-    const fids=new Set(freshRows.map(c=>c.id));
-    allCatalogData=allCatalogData.filter(c=>!fids.has(c.id));allCatalogData.push(...freshRows);
-    return;
-  }
-  catalogData=freshRows;
-
-  // Merge into allCatalogData (for All Catalog overlay)
-  const ids=new Set(catalogData.map(c=>c.id));
-  allCatalogData=allCatalogData.filter(c=>!ids.has(c.id));
-  allCatalogData.push(...catalogData);
-
-  
+  // Only the page on screen is fetched; the database searches, filters and counts the whole catalog
+  scSrvReset('cat');
+  catalogData=[];window.catalogPage=catalogPage=0;
+  document.getElementById('scCatContent').innerHTML=`<div class="sc-state"><span class="sc-spin sc-spin-md dark"></span><p>Loading catalog…</p></div>`;
+  document.getElementById('scCatCount').style.display='none';
   renderCatalog();
-  renderSupplierCard(s);
-  const cnt=document.getElementById('scCatCount');
-  cnt.style.display='';
-  cnt.innerHTML=scStatsHtml(scVisible(catalogData));
 }
 
 /* Picker icon: the selected supplier's initials avatar (people icon when none is selected) */
@@ -1690,6 +1643,13 @@ function scLastUpdatedHtml(sid){
     :`<div class="sc-sup-upd none">${ico}<span class="v">${esc(t)}</span></div>`;
 }
 function getSupLastUpdated(sid){
+  const info=_scSupInfo[sid];
+  if(info){
+    const d0=String(info.last||'').trim();if(!d0)return'No imports yet';
+    const[d,m,y]=d0.split('/');
+    const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return`Last updated — ${+d} ${months[+m-1]}, ${y}`;
+  }
   const rows=allCatalogData.filter(c=>c.supplier_id===sid&&c.date);
   if(!rows.length)return'No imports yet';
   // dates stored as DD/MM/YYYY — parse to compare
@@ -1731,17 +1691,12 @@ function toggleSupActionMenu(e){
 }
 function closeSupActionMenu(){document.getElementById('scSupActionMenu')?.classList.remove('open');}
 
+let _scInsightRows=null;
 async function openSupInsight(sid){
   // Always use fresh data from DB for accuracy
   const{data:freshData}=await sb.from('catalog').select('*').eq('supplier_id',sid).order('product_name').limit(10000);
   const fresh=freshData||[];
-  // Update catalogData in memory if this is the current supplier
-  if(sid===currentSupId){
-    catalogData=fresh;
-    const ids=new Set(fresh.map(c=>c.id));
-    allCatalogData=allCatalogData.filter(c=>!ids.has(c.id));
-    allCatalogData.push(...fresh);
-  }
+  _scInsightRows={sid,rows:fresh};   // the PDF downloads use the supplier's full list, not just the page on screen
   const priceChanges=fresh.filter(r=>r.status==='New price'&&r.old_cost!=null);
 
 // Find the most recent import date for this supplier
@@ -1864,9 +1819,10 @@ const newItems=fresh.filter(r=>{
 function downloadInsightPDF(type,sid){
   const sup=allSuppliers.find(x=>x.supplier_id===sid);
   const supName=sup?sup.name:'Supplier';
+  const src=_scInsightRows&&_scInsightRows.sid===sid?_scInsightRows.rows:catalogData;
   const rows=type==='price_change'
-    ?catalogData.filter(r=>r.status==='New price'&&r.old_cost!=null)
-    :catalogData.filter(r=>r.status==='New');
+    ?src.filter(r=>r.status==='New price'&&r.old_cost!=null)
+    :src.filter(r=>r.status==='New');
 
   // Build PDF using print
   const dateStr=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
@@ -2046,9 +2002,10 @@ async function doDeleteSupplier(sid){
     if(error)throw error;
     allSuppliers=allSuppliers.filter(x=>x.supplier_id!==sid);
     allCatalogData=allCatalogData.filter(x=>x.supplier_id!==sid);
+    delete _scSupInfo[sid];
     if(currentSupId===sid){
       currentSupId=null;
-      catalogData=[];
+      catalogData=[];scSrvReset('cat');
       document.getElementById('scSupFilterVal').textContent='Select a supplier…';
       scSetPickerAvatar(null);
       document.getElementById('scCatTitle').textContent='Catalog';
@@ -2092,12 +2049,13 @@ function scStRender(){
   const pane=document.getElementById('scStPane');
   const keepTop=pane?.scrollTop||0;
   if(_scSt.sup!==currentSupId){_scSt.sup=currentSupId;_scSt.moq.clear();_scSt.lead.clear();}   // MOQ / lead values belong to one supplier
-  const rows=(catalogData||[]).filter(r=>!scIsHidden(r));
-  const cnt=(skip,fn)=>{const m=new Map();rows.forEach(r=>{if(!scStPass(r,skip))return;const k=fn(r);m.set(k,(m.get(k)||0)+1);});return m;};
+  // one row per MOQ / lead time / status combination from the database, each carrying how many lines it stands for (_n)
+  const rows=scFacetRows()||[];
+  const cnt=(skip,fn)=>{const m=new Map();rows.forEach(r=>{if(!scStPass(r,skip))return;const k=fn(r);m.set(k,(m.get(k)||0)+(r._n||1));});return m;};
   const hasMoq=rows.some(r=>String(r.moq??'').trim()),hasLead=rows.some(r=>String(r.lead_time??'').trim());
   const mC=hasMoq?cnt('moq',r=>scMoqKey(r.moq)):null,lC=hasLead?cnt('lead',scRowLeadKey):null,sC=cnt('status',r=>r.status||'__none__');
   // label each group by its most common spelling in the file
-  const labelOf=(fn,raw)=>{const by=new Map();rows.forEach(r=>{const k=fn(r);if(k===SC_NONE)return;const t=raw(r);const m=by.get(k)||new Map();m.set(t,(m.get(t)||0)+1);by.set(k,m);});const out=new Map();by.forEach((m,k)=>out.set(k,[...m].sort((a,b)=>b[1]-a[1])[0][0]));return out;};
+  const labelOf=(fn,raw)=>{const by=new Map();rows.forEach(r=>{const k=fn(r);if(k===SC_NONE)return;const t=raw(r);const m=by.get(k)||new Map();m.set(t,(m.get(t)||0)+(r._n||1));by.set(k,m);});const out=new Map();by.forEach((m,k)=>out.set(k,[...m].sort((a,b)=>b[1]-a[1])[0][0]));return out;};
   const mLab=hasMoq?labelOf(r=>scMoqKey(r.moq),r=>String(r.moq).replace(/\s+/g,' ').trim()):new Map();
   const lLab=hasLead?labelOf(scRowLeadKey,r=>scRowLead(r).label):new Map();
   const allM=hasMoq?scStSortVals([...new Set(rows.map(r=>scMoqKey(r.moq)))]):[];
@@ -2134,51 +2092,183 @@ window.scStClearSec=function(sec){_scSt[sec].clear();scStApply();};
 window.scStClear=function(){_scSt.status.clear();_scSt.moq.clear();_scSt.lead.clear();scStApply();};
 
 
-function getFiltered(){
-  const q=(document.getElementById('scCatSearch').value||'').toLowerCase().trim();
-  return catalogData.filter(r=>{
-    if(scIsHidden(r))return false;
-    if(q){const s=(String(r.ean||'')+' '+String(r.product_name||'')+' '+String(r.code||'')).toLowerCase();if(!s.includes(q))return false;}
-    if(!scStPass(r))return false;
-    if(!scFltPriceOk('cat',r))return false;
-    if(_scF.cat.cheap&&!scIsCheapestHere(r))return false;
-    if(_scF.cat.offers&&!scHasOffer(r))return false;
-    return true;
+/* ══ SERVER PAGING — the browser only ever holds the 500 lines on screen ══
+   The database does the search (across every line), hide, filters, sorting and all the counts. */
+const SC_PAGE=500;
+const _scSrv={cat:{tok:0,fk:null,page:-1,res:null,want:null,facets:null,facetsFor:null,tmr:null},
+              ac:{tok:0,fk:null,page:-1,res:null,want:null,tmr:null}};
+const _scSupInfo={};   // supplier id -> {n,last,...} from the server (supplier card "Last updated")
+let _scHbre=null,_scHcre=null;
+// The avoided-brand / category lists as database patterns (\b → \y); the database keeps a stored copy of these for speed
+function scHideRe(list){return list.map(([,re])=>'(?:'+re.source.replace(/\\b/g,'\\y')+')').join('|');}
+function scHbre(){return _scHbre||(_scHbre=scHideRe(SC_HIDE_BRANDS));}
+function scHcre(){return _scHcre||(_scHcre=scHideRe(SC_HIDE_CATS));}
+function scSrvQ(id){return (document.getElementById(id)?.value||'').trim().replace(/[\\%_]/g,'\\$&');}
+// Facet rows (one per MOQ / lead time / status combination, with how many lines have it) in the shape the chip code reads
+function scFacetRows(){
+  const S=_scSrv.cat;
+  if(!S.facets||S.facetsFor!==scFacetKey())return null;
+  return S.facets.map(([m,l,sp,s,n])=>({moq:m,lead_time:l,stock_qty:sp?'1':'',status:s,_n:n}));
+}
+function scFacetKey(){return String(currentSupId)+'|'+(_scHide.brand?1:0)+(_scHide.cat?1:0);}
+// MOQ / lead time chips → the exact (moq, lead time, in stock) values they cover
+function scSrvCombos(){
+  const rows=scFacetRows();if(!rows)return null;
+  const seen=new Set(),out=[];
+  rows.forEach(r=>{
+    if(_scSt.moq.size&&!_scSt.moq.has(scMoqKey(r.moq)))return;
+    if(_scSt.lead.size&&!_scSt.lead.has(scRowLeadKey(r)))return;
+    const k=r.moq+'\u0001'+r.lead_time+'\u0001'+(r.stock_qty?1:0);if(seen.has(k))return;seen.add(k);
+    out.push([r.moq,r.lead_time,!!r.stock_qty]);
+  });
+  return out;
+}
+function scSrvParams(v){
+  const f=_scF[v];
+  const p={view:v,hbre:scHbre(),hcre:scHcre(),hide_b:!!_scHide.brand,hide_c:!!_scHide.cat,
+           cheap:!!f.cheap,offers:!!f.offers,min:f.min,max:f.max,lim:SC_PAGE};
+  if(v==='cat'){
+    p.sup=currentSupId;p.q=scSrvQ('scCatSearch');
+    if(_scSt.status.size)p.st=[..._scSt.status].sort();
+    if(_scSt.moq.size||_scSt.lead.size){const c=scSrvCombos();if(c)p.combos=c;}
+  }else p.q=scSrvQ('scAllCatSearch');
+  return p;
+}
+// The page to show, if it's already here; otherwise starts fetching it (and the view re-renders when it lands)
+function scSrvGet(v,page){
+  const S=_scSrv[v];
+  if(v==='cat'&&!currentSupId)return null;
+  const p=scSrvParams(v),fk=JSON.stringify(p);
+  if(S.res&&S.fk===fk&&S.page===page)return S.res;
+  if(S.want&&S.want.fk===fk&&S.want.page===page)return null;     // already on its way
+  const prevQ=S.want?S.want.q:(S.res?S.res._q:null);
+  S.want={fk,page,q:p.q};
+  const sameFilters=S.res&&S.fk===fk;
+  const tok=++S.tok;
+  clearTimeout(S.tmr);
+  // typing in the search box: wait for a short pause before asking
+  S.tmr=setTimeout(()=>scSrvFetch(v,p,fk,page,!sameFilters,tok),(prevQ!=null&&prevQ!==p.q)?220:0);
+  return null;
+}
+async function scSrvFetch(v,p,fk,page,summary,tok){
+  const S=_scSrv[v],t0=Date.now();
+  scSrvBusy(v,true);
+  let res;
+  try{
+    const{data,error}=await sb.rpc('catalog_view',{p:{...p,off:page*SC_PAGE,summary}});
+    if(error)throw error;
+    res=data||{};
+  }catch(e){
+    if(tok!==S.tok)return;
+    S.want=null;scSrvBusy(v,false);
+    toast('Failed to load catalog: '+(e.message||e),'error');
+    if(!S.res)scSrvFail(v);
+    return;
+  }
+  if(tok!==S.tok)return;                                   // something newer was asked for
+  if(!summary&&S.res)['vis','hide','by_sup','facets','sup','costs'].forEach(k=>{if(res[k]==null)res[k]=S.res[k];});
+  res.rows=scMergeLocal(res.rows||[],t0);
+  res._q=p.q;
+  S.res=res;S.fk=fk;S.page=page;S.want=null;
+  if(v==='cat'){
+    if(res.facets){S.facets=res.facets;S.facetsFor=scFacetKey();}
+    if(res.sup&&p.sup){const had=_scSupInfo[p.sup];_scSupInfo[p.sup]=res.sup;
+      if(!had||had.last!==res.sup.last||had.n!==res.sup.n){const s=allSuppliers.find(x=>x.supplier_id===p.sup);if(s&&currentSupId===p.sup)renderSupplierCard(s);}}
+  }
+  scSrvBusy(v,false);
+  if(v==='cat'){if(currentSupId===p.sup)renderCatalog();}
+  else if(document.getElementById('scAllCatOverlay')?.classList.contains('open'))renderAllCatalog();
+  const pop=document.getElementById('scFltPop');if(pop&&pop.dataset.v===v)scFltPaintCount(v);
+}
+function scSrvFail(v){
+  const el=document.getElementById(v==='cat'?'scCatContent':'scAllCatBody');
+  if(el)el.innerHTML=`<div class="sc-state"><p>Couldn't load the catalog</p><button type="button" class="sc-flt-clear-big" onclick="scSrvReload('${v}')">Try again</button></div>`;
+}
+// A soft "updating" look on the table already on screen (or the spinner on first load)
+function scSrvBusy(v,on){
+  const el=document.getElementById(v==='cat'?'scCatContent':'scAllCatBody');if(!el)return;
+  const tbl=el.querySelector(v==='cat'?'.sc-tbl-outer':'.sc-allcat-table');
+  if(on&&!tbl&&!el.querySelector('.sc-spin'))el.innerHTML=`<div class="sc-state"><span class="sc-spin sc-spin-md dark"></span><p>${v==='cat'?'Loading catalog…':'Loading all catalog…'}</p></div>`;
+  el.classList.toggle('sc-srv-busy',!!on&&!!tbl);
+}
+// Forget the cached page and ask again (after an import, a refresh, a delete…)
+function scSrvReload(v,keepOnScreen){
+  const S=_scSrv[v];S.tok++;clearTimeout(S.tmr);S.want=null;S.fk=null;S.page=-1;
+  if(!keepOnScreen)S.res=null;
+  if(v==='cat'){if(currentSupId)renderCatalog();}
+  else if(document.getElementById('scAllCatOverlay')?.classList.contains('open'))renderAllCatalog();
+}
+function scSrvReset(v){const S=_scSrv[v];S.tok++;clearTimeout(S.tmr);S.want=null;S.fk=null;S.page=-1;S.res=null;if(v==='cat'){S.facets=null;S.facetsFor=null;}}
+// After status changes / deletes: refresh only the counts (the lines on screen stay where they are)
+function scSrvTouch(){
+  ['cat','ac'].forEach(v=>{
+    const S=_scSrv[v];if(!S.res)return;
+    clearTimeout(S.touchT);
+    S.touchT=setTimeout(async()=>{
+      if(!S.res||S.want)return;
+      const fk=S.fk,tok=S.tok;
+      try{
+        const{data,error}=await sb.rpc('catalog_view',{p:{...JSON.parse(fk),off:0,lim:1,summary:true}});
+        if(error||!data||tok!==S.tok||fk!==S.fk||!S.res)return;
+        ['flt','vis','hide','by_sup','facets','sup','costs'].forEach(k=>{if(data[k]!=null)S.res[k]=data[k];});
+        if(v==='cat'&&data.facets){S.facets=data.facets;S.facetsFor=scFacetKey();}
+        scRefreshStats();if(v==='cat')scUpdateTitleCount();
+        scSrvPager(v);
+        const pop=document.getElementById('scFltPop');if(pop&&pop.dataset.v===v)scFltPaintCount(v);
+      }catch(e){}
+    },700);
   });
 }
+// Keep the "1–500 of N" label in step after a counts-only refresh
+function scSrvPager(v){
+  const S=_scSrv[v];if(!S.res)return;
+  const lbl=document.querySelector(v==='cat'?'#scCatContent .sc-pg-lbl':'#scAllCatBody .sc-pg-lbl');
+  if(!lbl)return;
+  const total=S.res.flt?.n||0,page=Math.max(0,S.page);
+  lbl.textContent=`${page*SC_PAGE+1}–${Math.min((page+1)*SC_PAGE,total)} of ${total.toLocaleString()}`;
+}
+function scSrvRows(v){
+  const S=_scSrv[v];if(!S.res)return[];
+  return (S.res.rows||[]).filter(r=>!_scDeletes.has(String(r.id||'')));
+}
+function scSrvAgg(x){return x?{n:x.n||0,app:x.app||0,rej:x.rej||0}:null;}
+function scCatStatsHtml(){const a=scSrvAgg(_scSrv.cat.res?.vis);return a?scStatsHtml(a):'';}
+
+
+// The lines on screen (the database has already searched / filtered / sorted them)
+function getFiltered(){return catalogData;}
 
 
 function renderCatalog(){
-  scStRender();
   const cc=document.getElementById('scCatContent');
-  // "Cheapest" needs every EAN's prices first — fetch any that are missing, then render
-  if(_scF.cat.cheap&&scCatMissingPrices().length){
-    cc.innerHTML=`<div class="sc-state"><span class="sc-spin sc-spin-md dark"></span><p>Comparing prices across suppliers…</p></div>`;
-    const sid=currentSupId,miss=scCatMissingPrices();
-    miss.forEach(e=>_scPxTried.add(normEan(e)));
-    scPxLoad(miss).then(()=>{if(currentSupId===sid)renderCatalog();});
-    return;
-  }
-  const data=getFiltered();
-  if(!data.length&&scFltActive('cat')){
+  if(!currentSupId)return;
+  if(typeof window.catalogPage==='number')catalogPage=window.catalogPage;
+  if(typeof window.acPage==='number')acPage=window.acPage;
+  const res=scSrvGet('cat',catalogPage);
+  scStRender();
+  if(!res){scSrvBusy('cat',true);return;}
+  const data=scSrvRows('cat');
+  catalogData=data;
+  const total=res.flt?.n||0;
+  const PAGE=SC_PAGE;
+  const totalPages=Math.ceil(total/PAGE);
+  if(totalPages&&catalogPage>=totalPages){window.catalogPage=catalogPage=totalPages-1;renderCatalog();return;}
+  if(!total&&scFltActive('cat')){
     cc.innerHTML=`<div class="sc-state"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg><p>No products match these filters</p><button type="button" class="sc-flt-clear-big" onclick="scFltClear('cat')">Clear filters</button></div>`;
     return;
   }
-  if(typeof window.catalogPage==='number')catalogPage=window.catalogPage;
-  if(typeof window.acPage==='number')acPage=window.acPage;
-  if(!data.length){
+  if(!total||!data.length){
     cc.innerHTML=`<div class="sc-state"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg><p>No products found</p><span>Try adjusting your search or filters</span></div>`;
     return;
   }
   cc.innerHTML='';
-  const PAGE=500;
-  const totalPages=Math.ceil(data.length/PAGE);
-  if(catalogPage>=totalPages)catalogPage=0;
-  const display=data.slice(catalogPage*PAGE,(catalogPage+1)*PAGE);
+  const display=data;
   const outer=document.createElement('div');outer.className='sc-tbl-outer';
-  const colMode=catalogData.some(r=>String(r.moq??'').trim())?'moq':catalogData.some(r=>scStockVal(r)!=null)?'stock':'';
-  const moqW=colMode?scMoqColW(data,colMode):0;
-  const eanW=data.some(r=>String(r.lead_time??'').trim())?152:110;   // room for 'Lead time: 4-5 wks' / 'In Stock: 1,240' under the EAN
+  const sup=res.sup||{};
+  const colMode=sup.has_moq?'moq':sup.has_stock?'stock':'';
+  // MOQ widths come from every MOQ value this supplier has (so the column doesn't jump between pages)
+  const moqW=colMode==='moq'?scMoqColW(scFacetRows()||display,'moq'):colMode?scMoqColW(display,colMode):0;
+  const eanW=sup.has_lead?152:110;   // room for 'Lead time: 4-5 wks' / 'In Stock: 1,240' under the EAN
   let html=`<table class="sc-cat-table" style="table-layout:fixed">
   <colgroup>
     ${bulkSelectMode?'<col style="width:32px">'  :''}
@@ -2249,11 +2339,11 @@ html+=`<tr data-kid="${id}" style="animation-delay:${Math.min(i,20)*0.02}s">
     const pag=document.createElement('div');
     pag.style.cssText='display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 18px;border-top:1px solid var(--border);background:var(--surface);flex-shrink:0';
     const start=catalogPage*PAGE+1;
-    const end=Math.min((catalogPage+1)*PAGE,data.length);
+    const end=Math.min((catalogPage+1)*PAGE,total);
     pag.innerHTML=`
-      <button class="sc-pg-prev" onclick="window.catalogPage=Math.max(0,window.catalogPage-1);renderCatalog()" ${catalogPage===0?'disabled':''} style="padding:4px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:var(--surface2);font-size:11.5px;font-weight:700;font-family:var(--font);color:var(--text3);cursor:pointer;transition:all .15s">← Prev</button>
-      <span style="font-size:12px;color:var(--text3);font-weight:600">${start}–${end} of ${data.length.toLocaleString()}</span>
-      <button class="sc-pg-next" onclick="window.catalogPage=Math.min(${totalPages-1},window.catalogPage+1);renderCatalog()" ${catalogPage>=totalPages-1?'disabled':''} style="padding:4px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:var(--surface2);font-size:11.5px;font-weight:700;font-family:var(--font);color:var(--text3);cursor:pointer;transition:all .15s">Next →</button>`;
+      <button class="sc-pg-prev" onclick="window.catalogPage=Math.max(0,(window.catalogPage||0)-1);renderCatalog()" ${catalogPage===0?'disabled':''} style="padding:4px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:var(--surface2);font-size:11.5px;font-weight:700;font-family:var(--font);color:var(--text3);cursor:pointer;transition:all .15s">← Prev</button>
+      <span class="sc-pg-lbl" style="font-size:12px;color:var(--text3);font-weight:600">${start}–${end} of ${total.toLocaleString()}</span>
+      <button class="sc-pg-next" onclick="window.catalogPage=Math.min(${totalPages-1},(window.catalogPage||0)+1);renderCatalog()" ${catalogPage>=totalPages-1?'disabled':''} style="padding:4px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:var(--surface2);font-size:11.5px;font-weight:700;font-family:var(--font);color:var(--text3);cursor:pointer;transition:all .15s">Next →</button>`;
     cc.appendChild(pag);
   }
 
@@ -2901,7 +2991,7 @@ const insertData={
     });
 
     closeCatalogSourcingModal();
-    scRefreshStats();
+    scRefreshStats();scSrvTouch();
     scSyncSend({t:'status',ids:[rowId],status:'Approved',agent});
     toast('Approved — '+opportunityId,'success');
   }catch(e){
@@ -2930,7 +3020,7 @@ async function doDelProd(id){
     scNoteDelete([id]);scSyncSend({t:'delete',ids:[id]});
     renderCatalog();
     const cnt=document.getElementById('scCatCount');
-    cnt.innerHTML=scStatsHtml(scVisible(catalogData));
+    cnt.innerHTML=scCatStatsHtml();
     if(document.getElementById('scAllCatOverlay').classList.contains('open')){
       renderAllCatalog();
     }
@@ -2972,7 +3062,7 @@ async function bulkDeleteSelected(){
     selectedIds.clear();removeToast(tid);toast('Deleted '+ids.length,'success');
     renderCatalog();updateBulkCount();
     const cnt=document.getElementById('scCatCount');
-    cnt.innerHTML=scStatsHtml(scVisible(catalogData));
+    cnt.innerHTML=scCatStatsHtml();
   };
   document.getElementById('scConfirmOverlay').classList.add('open');
 }
@@ -3019,75 +3109,19 @@ async function acBulkDelete(){
 /* ── ALL CATALOG ── */
 let _acAllData = [];  // full dataset for search
 
-/* ── Progressive loading: show the first lines straight away, keep filling in (in name order) ── */
-const SC_STREAM_PAGE=2000;
-async function scStreamCatalog(filt,onChunk,isStale){
-  const head=await filt(sb.from('catalog').select('id',{count:'exact',head:true}));
-  if(head.error)throw head.error;
-  const total=head.count||0,starts=[];
-  for(let f=0;f<total;f+=SC_STREAM_PAGE)starts.push(f);
-  if(!starts.length){onChunk([],0,0,true);return[];}
-  const parts=new Array(starts.length);let next=0,flushed=0;const rows=[];
-  const flush=()=>{while(flushed<parts.length&&parts[flushed]){rows.push(...parts[flushed]);flushed++;}};
-  let lastPaint=0;
-  async function worker(){
-    while(next<starts.length){
-      if(isStale())return;
-      const n=next++,f=starts[n];
-      const{data,error}=await filt(sb.from('catalog').select('*')).order('product_name').order('id').range(f,f+SC_STREAM_PAGE-1);
-      if(error)throw error;
-      parts[n]=data||[];
-      const before=flushed;flush();
-      if(flushed>before&&!isStale()){const now=Date.now();const done=flushed===parts.length;
-        if(done||flushed===1||now-lastPaint>900){lastPaint=now;onChunk(rows,rows.length,total,done);}}
-    }
-  }
-  await Promise.all([worker(),worker(),worker()]);
-  return rows;
-}
-// "Loading more products · 12,000 of 58,995" pill with a progress bar (bottom-right); hidden when done
-function scLoadPill(key,loaded,total,done){
-  const id='scLoadPill-'+key;
-  let el=document.getElementById(id);
-  if(done||!total){if(el){el.classList.add('out');setTimeout(()=>el&&el.remove(),300);}return;}
-  if(!el){el=document.createElement('div');el.id=id;el.className='sc-load-pill';
-    el.innerHTML='<span class="sc-spin sc-spin-sm dark"></span><span class="t"></span><span class="bar"><i></i></span>';document.body.appendChild(el);}
-  el.classList.remove('out');
-  const pct=Math.max(2,Math.min(100,Math.round(loaded/total*100)));
-  el.querySelector('.t').innerHTML=`Loading more products &middot; <b>${loaded.toLocaleString('en-GB')}</b> of ${total.toLocaleString('en-GB')}`;
-  el.querySelector('.bar i').style.width=pct+'%';
-}
-let _acLoadToken=0,_supLoadToken=0;
-async function openAllCatalog(){
+let _acLoadToken=0;
+function openAllCatalog(){
   document.getElementById('scAllCatOverlay').classList.add('open');
   document.getElementById('scAllCatSearch').value='';
   _kbCur.ac=null;
-  const t0=Date.now();
-  if(_acHasFull&&allCatalogData.length){_acAllData=allCatalogData;renderAllCatalog();}
-  else{document.getElementById('scAllCatBody').innerHTML=`<div class="sc-state"><span class="sc-spin sc-spin-md dark"></span><p>Loading all catalog…</p></div>`;scRenderAcSide(null);}
-  const tok=++_acLoadToken;
-  const open=()=>document.getElementById('scAllCatOverlay').classList.contains('open');
-  const hadCache=_acHasFull&&allCatalogData.length;
-  let all;
-  try{
-    all=await scStreamCatalog(q=>q,(rows,loaded,total,done)=>{
-      if(!open()||tok!==_acLoadToken)return;
-      scLoadPill('ac',loaded,total,done);
-      if(hadCache&&!done)return;                     // already showing the full cached list: swap in once, at the end
-      _acAllData=scMergeLocal(rows.slice(),t0);
-      renderAllCatalog();
-    },()=>tok!==_acLoadToken);
-  }catch(e){scLoadPill('ac',0,0,true);toast('Failed: '+(e.message||e),'error');return;}
-  if(tok!==_acLoadToken)return;
-  scLoadPill('ac',0,0,true);
-  const fresh=scMergeLocal(all||[],t0);
-  allCatalogData=fresh;_acHasFull=true;
-  if(!open())return;
-  _acAllData=fresh;
+  scSrvReset('ac');
+  _acAllData=[];window.acPage=acPage=0;
+  document.getElementById('scAllCatBody').innerHTML=`<div class="sc-state"><span class="sc-spin sc-spin-md dark"></span><p>Loading all catalog…</p></div>`;
+  scRenderAcSide(null);
   renderAllCatalog();
 }
 
-function closeAllCatalog(){_acLoadToken++;scLoadPill('ac',0,0,true);
+function closeAllCatalog(){_acLoadToken++;scSrvReset('ac');
   document.getElementById('scAllCatOverlay').classList.remove('open');
   if(acBulkMode){acBulkMode=false;acSelectedIds.clear();document.getElementById('scAcBulkBar').style.display='none';}
   _acAllData=[];
@@ -3097,15 +3131,16 @@ let _acFitT=null;
 window.addEventListener('resize',()=>{clearTimeout(_acFitT);_acFitT=setTimeout(()=>{const o=document.getElementById('scAllCatOverlay');if(o&&o.classList.contains('open')&&document.querySelector('.sc-allcat-table'))renderAllCatalog();},200);});
 function renderAllCatalog(){
   if(typeof window.acPage==='number')acPage=window.acPage;
-  const q=(document.getElementById('scAllCatSearch').value||'').toLowerCase().trim();
-  let data=scAcApply(scAcSorted());
-  const total=data.length;
-  const PAGE=500;
+  const res=scSrvGet('ac',acPage);
+  if(!res){scSrvBusy('ac',true);return;}
+  const display=scSrvRows('ac');
+  _acAllData=display;window._acAllData=_acAllData;
+  const total=res.flt?.n||0;
+  const PAGE=SC_PAGE;
   const totalPages=Math.ceil(total/PAGE);
-  if(acPage>=totalPages)acPage=0;
-  const display=data.slice(acPage*PAGE,(acPage+1)*PAGE);
+  if(totalPages&&acPage>=totalPages){window.acPage=acPage=totalPages-1;renderAllCatalog();return;}
   const cnt=document.getElementById('scAllCatCount');
-  cnt.innerHTML=scStatsHtml(data);
+  cnt.innerHTML=scStatsHtml(scSrvAgg(res.flt));
   cnt.style.display='';
   const body=document.getElementById('scAllCatBody');
   if(!total){body.innerHTML=scFltActive('ac')?`<div class="sc-state"><p>No products match these filters</p><button type="button" class="sc-flt-clear-big" onclick="scFltClear('ac')">Clear filters</button></div>`:'<div class="sc-state"><p>No products found</p></div>';return;}
@@ -3190,9 +3225,9 @@ function renderAllCatalog(){
     const start=acPage*PAGE+1;
     const end=Math.min((acPage+1)*PAGE,total);
     html+=`<div style="display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 18px;border-top:1px solid var(--border);background:var(--surface)">
-      <button class="sc-pg-prev" onclick="window.acPage=Math.max(0,window.acPage-1);renderAllCatalog()" ${acPage===0?'disabled':''} style="padding:4px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:var(--surface2);font-size:11.5px;font-weight:700;font-family:var(--font);color:var(--text3);cursor:pointer">← Prev</button>
-      <span style="font-size:12px;color:var(--text3);font-weight:600">${start}–${end} of ${total.toLocaleString()}</span>
-      <button class="sc-pg-next" onclick="window.acPage=Math.min(${totalPages-1},window.acPage+1);renderAllCatalog()" ${acPage>=totalPages-1?'disabled':''} style="padding:4px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:var(--surface2);font-size:11.5px;font-weight:700;font-family:var(--font);color:var(--text3);cursor:pointer">Next →</button>
+      <button class="sc-pg-prev" onclick="window.acPage=Math.max(0,(window.acPage||0)-1);renderAllCatalog()" ${acPage===0?'disabled':''} style="padding:4px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:var(--surface2);font-size:11.5px;font-weight:700;font-family:var(--font);color:var(--text3);cursor:pointer">← Prev</button>
+      <span class="sc-pg-lbl" style="font-size:12px;color:var(--text3);font-weight:600">${start}–${end} of ${total.toLocaleString()}</span>
+      <button class="sc-pg-next" onclick="window.acPage=Math.min(${totalPages-1},(window.acPage||0)+1);renderAllCatalog()" ${acPage>=totalPages-1?'disabled':''} style="padding:4px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:var(--surface2);font-size:11.5px;font-weight:700;font-family:var(--font);color:var(--text3);cursor:pointer">Next →</button>
     </div>`;
   }
 
@@ -3698,11 +3733,9 @@ toUpdate.forEach(u=>{
         }
 
         allCatalogData.push(...toInsertNew);
-        catalogData=allCatalogData.filter(c=>c.supplier_id===importSupId);
-        populateStatusFilter(catalogData);
-        renderCatalog();
-        const cnt=document.getElementById('scCatCount');
-        cnt.innerHTML=scStatsHtml(scVisible(catalogData));
+        delete _scSupInfo[importSupId];
+        if(currentSupId===importSupId)scSrvReload('cat',true);
+        scSrvReload('ac',true);
         const s=allSuppliers.find(x=>x.supplier_id===importSupId);
         if(s)renderSupplierCard(s);
         removeToast(tid2);
@@ -3858,16 +3891,9 @@ async function handleRefresh(){
     renderSupDropdown();
     await loadOffersForCatalog();
     if(currentSupId){
-      const{data:cats,error:cErr}=await sb.from('catalog').select('*').eq('supplier_id',currentSupId).order('product_name').limit(10000);
-      if(cErr)throw cErr;
-      catalogData=cats||[];
-      const ids=new Set(catalogData.map(c=>c.id));
-      allCatalogData=allCatalogData.filter(c=>!ids.has(c.id));
-      allCatalogData.push(...catalogData);
       const s=allSuppliers.find(x=>x.supplier_id===currentSupId);
-      if(s){renderSupplierCard(s);renderCatalog();}
-      const cnt=document.getElementById('scCatCount');
-      cnt.innerHTML=scStatsHtml(scVisible(catalogData));
+      if(s)renderSupplierCard(s);
+      scSrvReload('cat',true);
     }
     removeToast(tid);toast('Refreshed','success');
   }catch(e){removeToast(tid);toast('Refresh failed: '+e.message,'error');}
@@ -4427,50 +4453,18 @@ window.scOpenPriceGuide=scOpenPriceGuide;
 /* ══ FILTERS: price range + cheapest ══
    cat = a supplier's catalog, ac = All Catalog. Cheapest compares catalog prices only (offers still show as the tag). */
 const _scF={cat:{min:null,max:null,cheap:false,offers:false},ac:{min:null,max:null,cheap:false,offers:false}};
-// Has a cheaper offer = the line shows the offer tag
-function scHasOffer(r){const e=String(r.ean||'').trim();return !!e&&scPxOffers(e,parseFloat(r.cost)).length>0;}
 const _scPxTried=new Set();   // EANs already asked for (so a failed lookup isn't retried in a loop)
-function scFltCost(r){const n=parseFloat(getCatalogEffectiveCost(r));return isNaN(n)?null:n;}
-function scFltPriceOk(v,r){
-  const f=_scF[v];if(f.min==null&&f.max==null)return true;
-  const c=scFltCost(r);if(c==null)return false;
-  if(f.min!=null&&c<f.min-1e-9)return false;
-  if(f.max!=null&&c>f.max+1e-9)return false;
-  return true;
-}
 function scFltPriceN(v){const f=_scF[v];return (f.cheap?1:0)+(f.offers?1:0)+((f.min!=null||f.max!=null)?1:0);}
 function scFltStN(v){return v==='cat'?(_scSt.status.size?1:0)+(_scSt.moq.size?1:0)+(_scSt.lead.size?1:0):0;}
 function scFltActive(v){return scFltPriceN(v)+scFltStN(v)>0;}
 function scFltCount(v){return scFltPriceN(v)+scFltStN(v);}
-// Supplier view: cheapest or joint cheapest here, or nobody else stocks it
-function scCatMissingPrices(){
-  const out=new Set();catalogData.forEach(r=>{const e=String(r.ean||'').trim();if(e&&_scPx[e]===undefined&&!_scPxWait.has(normEan(e))&&!_scPxTried.has(normEan(e)))out.add(e);});
-  return [...out];
+// Prices for the histogram: an even spread of every price in the list (from the database), plus the lowest and highest
+function scFltCosts(v){
+  const c=_scSrv[v].res?.costs;if(!c)return[];
+  const out=(c.sample||[]).map(Number).filter(x=>isFinite(x));
+  if(c.min!=null)out.push(Number(c.min));if(c.max!=null)out.push(Number(c.max));
+  return out;
 }
-function scIsCheapestHere(r){
-  const e=String(r.ean||'').trim();if(!e)return true;
-  const all=_scPx[e];if(!all)return false;
-  const others=all.filter(x=>x.sid!==String(r.supplier_id||''));
-  if(!others.length)return true;                                  // only this supplier ("Unavailable in All Catalog")
-  const c=parseFloat(r.cost);if(isNaN(c))return false;
-  return c<=Math.min(...others.map(x=>x.cost))+0.005;            // cheapest or joint cheapest
-}
-// All Catalog: one row per EAN — the cheapest supplier's (ties show once; the line already says "Joint cheapest")
-let _scCheapCache={src:null,len:-1,set:null};
-function scAcCheapestSet(){
-  const src=_acAllData;
-  if(_scCheapCache.src===src&&_scCheapCache.len===src.length)return _scCheapCache.set;
-  const groups=new Map(),keep=new Set();
-  src.forEach(r=>{const e=String(r.ean||'').trim();if(!e){keep.add(r);return;}const k=normEan(e);(groups.get(k)||groups.set(k,[]).get(k)).push(r);});
-  groups.forEach(g=>{
-    let best=null,bc=Infinity;
-    g.forEach(r=>{const c=parseFloat(r.cost);if(!isNaN(c)&&c>0&&(c<bc-0.005||(Math.abs(c-bc)<0.005&&String(r.supplier_name||'')<String(best.supplier_name||'')))){best=r;bc=c;}});
-    keep.add(best||g[0]);
-  });
-  _scCheapCache={src,len:src.length,set:keep};
-  return keep;
-}
-function scFltRows(v){return v==='cat'?scVisible(catalogData):((_scHide.brand||_scHide.cat)?_acAllData.filter(r=>!scIsHidden(r)):_acAllData);}
 function scFltRender(v){
   if(v==='cat'){window.catalogPage=0;renderCatalog();}
   else{window.acPage=0;renderAllCatalog();}
@@ -4487,7 +4481,8 @@ function scFltSyncBtn(v){
 function scFltClear(v){_scF[v]={min:null,max:null,cheap:false,offers:false};if(v==='cat'){_scSt.status.clear();_scSt.moq.clear();_scSt.lead.clear();}const pop=document.getElementById('scFltPop');if(pop&&pop.dataset.v===v){pop.remove();scToggleFilters(null,v);}scFltRender(v);}
 function scFltPaintCount(v){
   const el=document.getElementById('scFltShow');if(!el)return;
-  const n=v==='cat'?getFiltered().length:scAcFiltered().length;
+  const S=_scSrv[v];if(!S.res||S.want){el.textContent='Counting…';return;}
+  const n=S.res.flt?.n||0;
   el.textContent=`Showing ${n.toLocaleString()} product${n!==1?'s':''}`;
 }
 // ── popover ──
@@ -4505,7 +4500,7 @@ function scToggleFilters(e,v){
   if(cur){const same=cur.dataset.v===v;cur.remove();document.getElementById('scFltBtn-'+(same?v:cur.dataset.v))?.classList.remove('open');if(same&&e)return;}
   const btn=document.getElementById('scFltBtn-'+v);if(!btn)return;
   const f=_scF[v];
-  const costs=scFltRows(v).map(scFltCost).filter(c=>c!=null);
+  const costs=scFltCosts(v);
   const S=scFltScale(costs);
   // histogram on the same log scale
   const BINS=28,bins=new Array(BINS).fill(0);
@@ -4616,26 +4611,20 @@ window.scToggleFilters=scToggleFilters;window.scFltClear=scFltClear;
 
 /* Count pills (Total · Rejected · Approved) + status-filter count */
 function scStatsHtml(rows){
-  let rej=0,app=0;rows.forEach(r=>{if(r.status==='Rejected')rej++;else if(r.status==='Approved')app++;});
+  if(!rows)return'';
+  let rej=0,app=0,n=0;
+  if(Array.isArray(rows)){n=rows.length;rows.forEach(r=>{if(r.status==='Rejected')rej++;else if(r.status==='Approved')app++;});}
+  else{n=rows.n||0;rej=rows.rej||0;app=rows.app||0;}     // counts from the database
   const f=n=>n.toLocaleString();
-  return `<span class="sc-stat"><b>${f(rows.length)}</b>Total</span><span class="sc-stat rej"><i></i><b>${f(rej)}</b>Rejected</span><span class="sc-stat app"><i></i><b>${f(app)}</b>Approved</span>`;
-}
-function scAcFiltered(){return scAcApply(_acAllData);}
-// Hide → search → cheapest supplier per EAN → price
-function scAcApply(rows){
-  const q=(document.getElementById('scAllCatSearch')?.value||'').toLowerCase().trim();
-  let out=(_scHide.brand||_scHide.cat)?rows.filter(r=>!scIsHidden(r)):rows;
-  if(q)out=out.filter(r=>(String(r.ean||'')+' '+String(r.product_name||'')+' '+String(r.supplier_name||'')).toLowerCase().includes(q));
-  if(_scF.ac.cheap){const keep=scAcCheapestSet();out=out.filter(r=>keep.has(r));}
-  if(_scF.ac.offers)out=out.filter(scHasOffer);
-  if(_scF.ac.min!=null||_scF.ac.max!=null)out=out.filter(r=>scFltPriceOk('ac',r));
-  return out;
+  return `<span class="sc-stat"><b>${f(n)}</b>Total</span><span class="sc-stat rej"><i></i><b>${f(rej)}</b>Rejected</span><span class="sc-stat app"><i></i><b>${f(app)}</b>Approved</span>`;
 }
 function scUpdateFilterCount(){ scStRender(); }
 /* Catalog progress: checked (approved + rejected) vs pending */
 function scProgCounts(rows){
-  let app=0,rej=0;rows.forEach(r=>{if(r.status==='Approved')app++;else if(r.status==='Rejected')rej++;});
-  const total=rows.length,done=app+rej;
+  let app=0,rej=0,total=0;
+  if(Array.isArray(rows)){total=rows.length;rows.forEach(r=>{if(r.status==='Approved')app++;else if(r.status==='Rejected')rej++;});}
+  else{total=rows.n||0;app=rows.app||0;rej=rows.rej||0;}     // counts from the database
+  const done=app+rej;
   return {total,app,rej,pen:total-done,done,pct:total?Math.round(done/total*100):0};
 }
 function scRingSvg(c,size,stroke){
@@ -4671,15 +4660,10 @@ function scPaintProg(el,rows,label){
   el.innerHTML=html;
 }
 // The selected supplier's lines (null while they're still loading)
-function scSupRows(sid){
-  if(catalogData.length&&catalogData[0].supplier_id===sid)return catalogData;
-  if(_scLoadedSups.has(sid)||_acHasFull)return allCatalogData.filter(c=>c.supplier_id===sid);
-  return null;
-}
 function scRenderSupProgress(){
   const el=document.getElementById('scSupProg');if(!el||!currentSupId)return;
-  const rows=scSupRows(currentSupId);
-  scPaintProg(el,rows===null?null:scVisible(rows),'Catalog progress');
+  const r=_scSrv.cat.res;
+  scPaintProg(el,r&&r.vis&&_scSrv.cat.fk&&JSON.parse(_scSrv.cat.fk).sup===currentSupId?scSrvAgg(r.vis):null,'Catalog progress');
 }
 // All Catalog sidebar: overall + one ring per supplier
 function scRenderAcSide(rows){
@@ -4689,9 +4673,10 @@ function scRenderAcSide(rows){
     scPaintProg(document.getElementById('scAcProg'),null,'All suppliers');return;
   }
   const names={};allSuppliers.forEach(x=>names[x.supplier_id]=x.name);
-  const by={};
-  rows.forEach(r=>{const k=r.supplier_id||'—';(by[k]||(by[k]={name:names[k]||r.supplier_name||'Unknown supplier',rows:[]})).rows.push(r);});
-  const list=Object.values(by).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  // per-supplier counts from the database ({flt, by_sup}); every line, not just the page on screen
+  const list=(rows.by_sup||[]).map(g=>({name:names[g.sid]||g.name||'Unknown supplier',rows:{n:g.n,app:g.app,rej:g.rej}}))
+    .sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const overall=scSrvAgg(rows.flt)||{n:0,app:0,rej:0};
   const f=n=>n.toLocaleString();
   const items=list.map(g=>{
     const c=scProgCounts(g.rows);
@@ -4708,14 +4693,16 @@ function scRenderAcSide(rows){
     <div class="sc-ac-side-head">By supplier<em>${list.length}</em></div>
     <div class="sc-ac-side-list">${items||'<div class="sc-ac-side-empty">No products found</div>'}</div>`;
   side.querySelector('.sc-ac-side-list').scrollTop=keep;
-  scPaintProg(document.getElementById('scAcProg'),rows,'All suppliers');
+  scPaintProg(document.getElementById('scAcProg'),overall,'All suppliers');
 }
 function scRefreshStats(){
   scRenderSupProgress();
-  if(document.getElementById('scAllCatOverlay')?.classList.contains('open')&&(_acAllData.length||_acHasFull))scRenderAcSide(scAcFiltered());
-  const c=document.getElementById('scCatCount');if(c&&currentSupId)c.innerHTML=scStatsHtml(scVisible(catalogData));
+  const acOpen=document.getElementById('scAllCatOverlay')?.classList.contains('open');
+  const ar=_scSrv.ac.res;
+  if(acOpen&&ar)scRenderAcSide(ar);
+  const c=document.getElementById('scCatCount');if(c&&currentSupId&&_scSrv.cat.res){c.innerHTML=scCatStatsHtml();c.style.display='';}
   const a=document.getElementById('scAllCatCount');
-  if(a&&document.getElementById('scAllCatOverlay')?.classList.contains('open'))a.innerHTML=scStatsHtml(scAcFiltered());
+  if(a&&acOpen&&ar)a.innerHTML=scStatsHtml(scSrvAgg(ar.flt));
   scUpdateFilterCount();
 }
 
@@ -4738,12 +4725,10 @@ Object.assign(window,{scEanClick,scOpenPrefs,scClosePrefs,scPickEanMode,scPickPr
 scLoadPrefs();
 
 /* ── SPEED: instant local updates, cached sorting, no re-render animation ── */
-let _acHasFull=false;                 // a full All Catalog load has happened (local copy is complete)
-const _scLoadedSups=new Set();        // suppliers whose catalog is already in memory
 const _scEdits=new Map();             // id -> {status,agent,t} local status edits
 const _scDeletes=new Map();           // id -> t local deletes
-function scNoteEdit(ids,status,agent){const t=Date.now();ids.forEach(id=>_scEdits.set(String(id),{status,agent,t}));}
-function scNoteDelete(ids){const t=Date.now();ids.forEach(id=>_scDeletes.set(String(id),t));}
+function scNoteEdit(ids,status,agent){const t=Date.now();ids.forEach(id=>_scEdits.set(String(id),{status,agent,t}));scSrvTouch();}
+function scNoteDelete(ids){const t=Date.now();ids.forEach(id=>_scDeletes.set(String(id),t));scSrvTouch();}
 // Apply status to every in-memory copy of these rows; returns what to restore on failure
 function scApplyLocal(ids,status,agent){
   const idSet=new Set(ids.map(String)),prev=new Map();
@@ -4765,24 +4750,16 @@ function scMergeLocal(rows,since){
     return r;
   });
 }
-let _acSortCache={src:null,len:-1,out:[]};
-function scAcSorted(){
-  const src=_acAllData;
-  if(_acSortCache.src===src&&_acSortCache.len===src.length)return _acSortCache.out;
-  const keyed=src.map(r=>({r,e:normEan(r.ean),c:parseFloat(r.cost)||999999}));
-  keyed.sort((a,b)=>a.e!==b.e?a.e.localeCompare(b.e):a.c-b.c);
-  _acSortCache={src,len:src.length,out:keyed.map(k=>k.r)};
-  return _acSortCache.out;
-}
 let _scAnimSup=null;
 
 // Re-apply current-row box and counts after every table render
 // Count next to "Supplier — Catalog": what the current search / status / filters show, out of the catalog's total
 function scUpdateTitleCount(){
   const el=document.getElementById('scTitleN');if(!el)return;
-  if(!currentSupId||document.querySelector('#scCatContent .sc-spin')){el.style.display='none';return;}
-  const total=scVisible(catalogData).length;
-  const n=getFiltered().length;
+  const r=_scSrv.cat.res;
+  if(!currentSupId||!r||!r.vis){el.style.display='none';return;}
+  const total=r.vis.n||0;
+  const n=r.flt?.n||0;
   const narrowed=n!==total;
   const f=x=>x.toLocaleString();
   el.innerHTML=narrowed?`<b>${f(n)}</b><i>of ${f(total)}</i>`:`<b>${f(total)}</b><i>product${total!==1?'s':''}</i>`;
@@ -4827,25 +4804,11 @@ const SC_HIDE_CATS=[
 ];
 let _scHide={brand:false,cat:false};
 try{const v=JSON.parse(localStorage.getItem('scHideAvoided')||'{}');_scHide.brand=!!v.brand;_scHide.cat=!!v.cat;}catch(e){}
-const _scHideCache=new WeakMap();
-function scHideKind(r){
-  const key=(r.product_name||'')+'|'+(r.category||'');
-  let c=_scHideCache.get(r);
-  if(c&&c.key===key)return c;
-  const txt=(r.product_name||'')+' '+(r.category||'');
-  c={key,brand:SC_HIDE_BRANDS.some(([,re])=>re.test(r.product_name||'')||re.test(r.category||'')),cat:SC_HIDE_CATS.some(([,re])=>re.test(txt))};
-  _scHideCache.set(r,c);return c;
-}
-function scIsHidden(r){
-  if(!_scHide.brand&&!_scHide.cat)return false;
-  const k=scHideKind(r);
-  return (_scHide.brand&&k.brand)||(_scHide.cat&&k.cat);
-}
-function scVisible(rows){return (_scHide.brand||_scHide.cat)?rows.filter(r=>!scIsHidden(r)):rows;}
 function scFirstName(n){const t=String(n||'').trim();return t?t.split(/\s+/)[0]:'—';}
 function scHideMenuHtml(pid){
-  const rows=pid==='scAcHide'?_acAllData:catalogData;
-  let nb=0,nc=0;rows.forEach(r=>{const k=scHideKind(r);if(k.brand)nb++;if(k.cat)nc++;});
+  // how many lines each would hide, counted by the database over the whole list
+  const h=(pid==='scAcHide'?_scSrv.ac.res:_scSrv.cat.res)?.hide||{};
+  const nb=h.brand||0,nc=h.cat||0;
   const opt=(kind,title,count,list)=>`<div class="sc-hide-opt${_scHide[kind]?' on':''}" onclick="scSetHide('${kind}','${pid}')">
       <div class="sc-hide-sw"></div>
       <div class="sc-hide-txt"><b>${title}<em>${count.toLocaleString()} here</em></b><span>${list}</span></div></div>`;
@@ -4917,22 +4880,27 @@ function scSyncFollow(id){
   const {scope,box}=scKbScope();if(!box)return null;
   let tr=box.querySelector(`tr[data-kid="${CSS.escape(id)}"]`);
   if(!tr){
-    const PAGE=500;
-    if(scope==='cat'&&currentSupId){
-      const idx=getFiltered().findIndex(r=>String(r.id||'')===id);
-      if(idx>=0){window.catalogPage=Math.floor(idx/PAGE);renderCatalog();}
-    }else if(scope==='ac'){
-      const q=(document.getElementById('scAllCatSearch')?.value||'').toLowerCase().trim();
-      let d=scAcSorted();
-      if(_scHide.brand||_scHide.cat)d=d.filter(r=>!scIsHidden(r));
-      if(q)d=d.filter(r=>(String(r.ean||'')+' '+String(r.product_name||'')+' '+String(r.supplier_name||'')).toLowerCase().includes(q));
-      const idx=d.findIndex(r=>String(r.id||'')===id);
-      if(idx>=0){window.acPage=Math.floor(idx/PAGE);renderAllCatalog();}
-    }
-    tr=scKbScope().box?.querySelector(`tr[data-kid="${CSS.escape(id)}"]`);
+    // Not on this page: ask the database which page it's on, go there, then pick it
+    if((scope==='cat'&&currentSupId)||scope==='ac')scSyncGoTo(scope,id);
+    return null;
   }
   if(tr)scKbSet(scope,scKbScope().box,id,true);
   return tr||null;
+}
+async function scSyncGoTo(scope,id){
+  const S=_scSrv[scope];if(!S.fk)return;
+  const fk=S.fk;
+  try{
+    const{data,error}=await sb.rpc('catalog_view',{p:{...JSON.parse(fk),off:0,lim:1,summary:false,find:id}});
+    if(error||!data||data.pos==null||fk!==S.fk)return;
+    const page=Math.floor(data.pos/SC_PAGE);
+    if(scope==='cat'){window.catalogPage=page;renderCatalog();}else{window.acPage=page;renderAllCatalog();}
+    // once that page has landed, make the line the current one
+    let n=0;const t=setInterval(()=>{
+      const tr=scKbScope().box?.querySelector(`tr[data-kid="${CSS.escape(id)}"]`);
+      if(tr){clearInterval(t);scKbSet(scope,scKbScope().box,id,true);}else if(++n>40)clearInterval(t);
+    },100);
+  }catch(e){}
 }
 // Small label on the row showing what was done in the other window
 function scSyncTag(tr,label){
@@ -4957,7 +4925,7 @@ function scSyncApply(m){
       document.querySelectorAll(`tr[data-kid="${CSS.escape(id)}"]`).forEach(tr=>{tr.classList.remove('kb-flash');void tr.offsetWidth;tr.classList.add('kb-flash');setTimeout(()=>tr.classList.remove('kb-flash'),550);});
     });
     // a status filter is on → the row may need to leave/enter the list
-    if(currentSupId&&scStActive())renderCatalog();
+    if(currentSupId&&scStActive())scSrvReload('cat',true);
     scRefreshStats();
   }else if(m.t==='delete'){
     const ids=new Set((m.ids||[]).map(String));
