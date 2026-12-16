@@ -730,7 +730,10 @@
 .cbf-tab.on { background: #fff; color: #0f172a; box-shadow: 0 0 0 1px #e2e8f0, 0 1px 2px rgba(0,0,0,.04); }
 .cbf-tab .n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #2563eb; color: #fff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 /* date filter inside the dropdown */
-.cbf-date .dl-chips { margin-bottom: 10px; }
+.cbf-date .dl-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; gap: 6px; margin: 0 -16px 10px; padding: 1px 16px 3px; scroll-padding-inline: 16px; scrollbar-width: none; scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 22px), transparent 100%); }
+.cbf-date .dl-chips::-webkit-scrollbar { display: none; }
+.cbf-date .dl-chip { flex-shrink: 0; }
 .cbf-date .cb-dr-cal { width: auto; padding: 10px 10px 8px; border: 1px solid #f1f5f9; border-radius: 12px; }
 .cbf-date .cb-dr-day { aspect-ratio: auto; height: 28px; }
 .cbf-date-cur { margin-left: auto; font-size: 11.5px; font-weight: 500; color: #94a3b8; }
@@ -4168,7 +4171,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
     const cur = r ? `<b>${escH(r.label || (fmtDate(r.start) + ' – ' + fmtDate(r.end)))}</b>` : '<b>All time</b>';
     const field = _dl.mode === 'purchased' ? 'when purchased' : 'when added to the basket';
     return `<div class="dl-st">${dlI('cal')}Date<span class="cbf-date-cur">${cur}</span></div>
-      <div class="dl-chips"><button type="button" class="dl-chip${!r ? ' on' : ''}" onclick="window.cbSetDatePreset('all')">All time</button>${CB_DR_PRESETS.map(p => `<button type="button" class="dl-chip${r && r.key === p.key ? ' on' : ''}" onclick="window.cbSetDatePreset('${p.key}')">${escH(p.label)}</button>`).join('')}</div>
+      <div class="dl-chips" id="cbfDateChips"><button type="button" class="dl-chip${!r ? ' on' : ''}" onclick="window.cbSetDatePreset('all')">All time</button>${CB_DR_PRESETS.map(p => `<button type="button" class="dl-chip${r && r.key === p.key ? ' on' : ''}" onclick="window.cbSetDatePreset('${p.key}')">${escH(p.label)}</button>`).join('')}</div>
       <div class="cb-dr-cal" id="cbDrCal"></div>
       <div class="dl-hint">By ${field}. Pick a start and an end day, then Apply.</div>`;
   }
@@ -4205,7 +4208,16 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
     const h = tabs + (tab === 'when' ? h1 : h2);
     const oldStrip = document.getElementById('dlSups'), supLeft = oldStrip ? oldStrip.scrollLeft : (s.supLeft || 0);
     body.innerHTML = h; body.scrollTop = body.dataset.tab === tab ? top : 0; body.dataset.tab = tab;
-    if (tab === 'when') { const c = document.getElementById('cbDrCal'); if (c) _renderCbDrCalendar(); }
+    if (tab === 'when') {
+      const c = document.getElementById('cbDrCal'); if (c) _renderCbDrCalendar();
+      // one horizontal row of date pills: the picked one is scrolled into view, the mouse wheel scrolls sideways
+      const row = document.getElementById('cbfDateChips');
+      if (row) {
+        const on = row.querySelector('.dl-chip.on');
+        if (on) { row.style.scrollBehavior = 'auto'; row.scrollLeft = Math.max(0, on.offsetLeft - row.clientWidth / 2 + on.offsetWidth / 2); row.style.scrollBehavior = ''; }
+        row.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && row.scrollWidth > row.clientWidth) { e.preventDefault(); row.scrollLeft += e.deltaY; } }, { passive: false });
+      }
+    }
     const strip = document.getElementById('dlSups');
     if (strip) {
       strip.style.scrollBehavior = 'auto'; strip.scrollLeft = supLeft; strip.style.scrollBehavior = '';
