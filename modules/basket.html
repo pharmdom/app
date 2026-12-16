@@ -731,6 +731,9 @@
 .cbf-pop .dl-sups-wrap { margin: 0 -16px; }
 .cbf-pop .dl-sups { padding: 2px 16px 8px; scroll-padding-inline: 16px; }
 .cbf-pop .dl-sups > .dl-sup { flex: 0 0 156px; }
+.cbf-pop .dl-sups { scrollbar-width: none; padding-bottom: 3px; }
+.cbf-pop .dl-sups::-webkit-scrollbar { display: none; }
+.cbf-pop .dl-sups-wrap::before, .cbf-pop .dl-sups-wrap::after { bottom: 3px; }
 .cbf-pop .cbf-pick { right: 12px; width: 260px; }
 .cbf-pop .cbf-foot { padding: 10px 12px 10px 16px; gap: 10px; }
 .cbf-pop .cbf-foot-txt { white-space: normal; line-height: 1.4; font-size: 11.5px; }
@@ -4086,6 +4089,11 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
   };
 
   /* ── RENDER ── */
+  // supplier cards: thousands shown short (£1,129 → £1.1k, £13,535 → £13.5k)
+  const dlK = v => { v = +v || 0; const a = Math.abs(v);
+    if (a < 1000) return fmtGBP(v);
+    const k = a >= 1e6 ? [v / 1e6, 'm'] : [v / 1e3, 'k'];
+    return '£' + (Math.round(k[0] * 10) / 10).toLocaleString('en-GB', { maximumFractionDigits: 1 }) + k[1]; };
   function dlSupCards() {
     const s = _dl, base = dlBase();
     const agg = {};
@@ -4096,16 +4104,16 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
       const a = agg[k]; let bar, sub, cls = '';
       if (s.mode === 'tobuy' && k) {
         const m = s.moqInfo[k] || {};
-        if (m.status === 'nomoq') { bar = `<span style="width:100%;background:#cbd5e1"></span>`; sub = `No MOQ set · ${fmtGBP(a.v)}`; }
+        if (m.status === 'nomoq') { bar = `<span style="width:100%;background:#cbd5e1"></span>`; sub = `No MOQ set · ${dlK(a.v)}`; }
         else {
           const col = m.status === 'met' ? '#22c55e' : m.status === 'close' ? '#f59e0b' : '#ef4444';
           bar = `<span style="width:${m.pct}%;background:${col}"></span>`;
           cls = m.status === 'met' ? 'met' : m.status === 'close' ? 'close' : 'far';
-          sub = m.status === 'met' ? `MOQ met · ${dlGBP0(m.value)}/${dlGBP0(m.moq)}` : `${m.pct}% of MOQ · ${dlGBP0(m.togo)} to go`;
+          sub = m.status === 'met' ? `MOQ met · ${dlK(m.value)}/${dlK(m.moq)}` : `${m.pct}% of MOQ · ${dlK(m.togo)} to go`;
         }
       } else {
         bar = `<span style="width:${Math.max(3, a.v / maxV * 100)}%;background:${k ? '#60a5fa' : '#a78bfa'}"></span>`;
-        sub = `${fmtGBP(a.v)}${k ? '' : ' · needs a supplier'}`;
+        sub = `${dlK(a.v)}${k ? '' : ' · needs a supplier'}`;
       }
       return `<button type="button" class="dl-sup${s.sups.has(k) ? ' on' : ''}" data-k="${escA(k)}" data-q="${escA(dlSupLabel(k).toLowerCase())}" onclick="window.dlToggleSup(this.dataset.k)">
         <div class="dl-sup-n"><span class="dl-cb">${dlI('check', ' stroke-width="3.5"')}</span><span class="nm" title="${escA(dlSupLabel(k))}">${escH(dlSupLabel(k))}</span><span class="ct">${a.n}</span></div>
@@ -4201,8 +4209,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
     let h2 = `<div class="dl-sec">${dlSupCards()}</div><div class="dl-sec">${dlTypeTiles()}</div>`;
     if (s.mode === 'tobuy') {
       h2 += `<div class="dl-sec"><div class="dl-st">${dlI('send')}Order submitted?</div>${dlSeg('submitted', [['any', 'Any'], ['no', 'Not yet'], ['yes', 'Submitted']])}
-        <div class="dl-st" style="margin-top:12px">${dlI('target')}MOQ</div>${dlSeg('moq', [['any', 'Any'], ['met', '<i class="d" style="background:#22c55e"></i>Met'], ['close', '<i class="d" style="background:#f59e0b"></i>Close'], ['far', '<i class="d" style="background:#ef4444"></i>Not met']])}
-        <div class="dl-hint">Close = 80–99% of the supplier's MOQ · Not met = under 80%</div></div>`;
+        <div class="dl-st" style="margin-top:12px">${dlI('target')}MOQ</div>${dlSeg('moq', [['any', 'Any'], ['met', '<i class="d" style="background:#22c55e"></i>Met'], ['close', '<i class="d" style="background:#f59e0b"></i>Close'], ['far', '<i class="d" style="background:#ef4444"></i>Not met']])}</div>`;
     } else if (s.mode === 'purchased') {
       h2 += `<div class="dl-sec"><div class="dl-st">${dlI('send')}Order submitted?</div>${dlSeg('submitted', [['any', 'Any'], ['yes', 'Submitted'], ['no', 'Not yet']])}</div>`;
     }
