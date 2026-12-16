@@ -695,6 +695,12 @@
 .cbf-pop .dl-reset { margin-left: auto; }
 .cbf-reset { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; color: #2563eb; }
 .cbf-reset svg { width: 15px; height: 15px; }
+/* hover / focus the section icon to read what the options mean */
+.cbf-tip { position: relative; display: inline-flex; cursor: help; outline: none; }
+.cbf-tip svg { width: 15px; height: 15px; color: #94a3b8; }
+.cbf-tip:hover svg, .cbf-tip:focus svg { color: #2563eb; }
+.cbf-tip::after { content: attr(data-tip); position: absolute; left: -6px; bottom: calc(100% + 8px); width: 250px; padding: 8px 10px; border-radius: 9px; background: #0f172a; color: #fff; font-size: 11.5px; font-weight: 500; line-height: 1.45; box-shadow: 0 8px 22px rgba(15,23,42,.22); opacity: 0; transform: translateY(3px); pointer-events: none; transition: opacity .12s, transform .12s; z-index: 5; white-space: normal; }
+.cbf-tip:hover::after, .cbf-tip:focus::after { opacity: 1; transform: none; }
 .cbf-reset:hover { background: #eff6ff; }
 .cbf-foot { display: flex; align-items: center; gap: 12px; padding: 11px 16px 11px 18px; border-top: 1px solid #e2e8f0; background: #f8fafc; flex-shrink: 0; position: relative; }
 .cbf-foot-txt { flex: 1; min-width: 0; font-size: 12px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -4147,9 +4153,9 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
   function dlFlagsHTML() {
     const base = dlBase();
     const f = [['urgent', 'flame', 'Urgent · low stock', i => i.urgent], ['price', 'trend', 'Price changed', i => i.priceChanged], ['nosup', 'nosup', 'No supplier yet', i => !i.supplier]];
-    return `<div class="dl-st">${dlI('sliders')}Only lines that are…</div><div class="dl-flags">${f.map(([k, ic, l, fn]) =>
+    return `<div class="dl-st"><span class="cbf-tip" tabindex="0" aria-label="Urgent = replenishments with under 7 days of stock. Price changed = supplier cost moved since it was added." data-tip="Urgent = replenishments with under 7 days of stock. Price changed = supplier cost moved since it was added.">${dlI('sliders')}</span>Only lines that are…</div><div class="dl-flags">${f.map(([k, ic, l, fn]) =>
       `<button type="button" class="dl-flag ${k}${_dl.flags.has(k) ? ' on' : ''}" onclick="window.dlFlag('${k}')">${dlI(ic)}${l}<span class="n">${base.filter(fn).length}</span></button>`).join('')}</div>
-      <div class="dl-hint">Urgent = replenishments with under 7 days of stock. Price changed = supplier cost moved since it was added.</div>`;
+`;
   }
   function dlPeriodHTML() {
     const s = _dl, mon = dlMonday(new Date());
@@ -4173,10 +4179,8 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
   window.cbfTab = t => { _cbfTab = t; dlRender(); };
   function dlDateHTML() {
     const r = _cbDateRange;
-    const field = _dl.mode === 'purchased' ? 'when purchased' : 'when added to the basket';
     return `<div class="dl-chips" id="cbfDateChips"><button type="button" class="dl-chip${!r ? ' on' : ''}" onclick="window.cbSetDatePreset('all')">All time</button>${CB_DR_PRESETS.map(p => `<button type="button" class="dl-chip${r && r.key === p.key ? ' on' : ''}" onclick="window.cbSetDatePreset('${p.key}')">${escH(p.label)}</button>`).join('')}</div>
-      <div class="cb-dr-cal" id="cbDrCal"></div>
-      <div class="dl-hint">By ${field}. Click a day, or a start day then an end day.</div>`;
+      <div class="cb-dr-cal" id="cbDrCal"></div>`;
   }
   // after the date changes: refresh the dropdown too (Purchased loads that period's lines)
   window._cbfDateChanged = async function() {
