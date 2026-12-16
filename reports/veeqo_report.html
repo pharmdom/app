@@ -865,6 +865,25 @@ function getRangeBounds() {
 }
 
 /* ── LOAD DATA ── */
+/* ── Loading indicator: "Loading report · 60%" while the report's requests come back (only if it takes a moment) ── */
+function rpPill(done,total,finished){
+  var el=document.getElementById('rpLoadPill');
+  if(finished){if(el){el.classList.add('out');setTimeout(function(){if(el&&el.parentNode)el.remove();},300);}return;}
+  if(!el){el=document.createElement('div');el.id='rpLoadPill';
+    el.style.cssText='position:fixed;right:22px;bottom:20px;z-index:9998;display:flex;align-items:center;gap:9px;padding:9px 14px;border-radius:100px;background:#0f172a;color:#e2e8f0;font:600 12px/1.2 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 12px 30px -8px rgba(15,23,42,.45);transition:opacity .25s,transform .25s';
+    el.innerHTML='<span style="width:13px;height:13px;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;animation:rpSpin .7s linear infinite"></span><span class="t"></span><span style="width:84px;height:4px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden"><i style="display:block;height:100%;width:3%;background:#60a5fa;border-radius:4px;transition:width .35s ease"></i></span>';
+    if(!document.getElementById('rpSpinKf')){var st=document.createElement('style');st.id='rpSpinKf';st.textContent='@keyframes rpSpin{to{transform:rotate(360deg)}}#rpLoadPill.out{opacity:0;transform:translateY(8px)}';document.head.appendChild(st);}
+    document.body.appendChild(el);}
+  var pct=Math.max(3,Math.min(99,Math.round(done/Math.max(1,total)*100)));
+  el.querySelector('.t').innerHTML='Loading report &middot; <b style="color:#fff">'+pct+'%</b>';
+  el.querySelector('i').style.width=pct+'%';
+}
+function rpTrack(list){
+  var done=0,total=list.length,shown=false;
+  var t=setTimeout(function(){shown=true;rpPill(done,total);},400);
+  var wrapped=list.map(function(p){return Promise.resolve(p).then(function(v){done++;if(shown)rpPill(done,total);return v;},function(e){done++;throw e;});});
+  return Promise.all(wrapped).then(function(v){clearTimeout(t);rpPill(0,0,true);return v;},function(e){clearTimeout(t);rpPill(0,0,true);throw e;});
+}
 async function loadData() {
 sb = initSB();
 if (!sb) {
@@ -878,7 +897,7 @@ if (!sb) {
     var startISO = b.start.toISOString();
     var endISO = b.end.toISOString();
 
-               var results = await Promise.all([
+               var results = await rpTrack([
       sb.from('veeqo_orders')
         .select('order_id,order_number,status,picked_status,created_at,shipped_at,total_price,channel,is_amazon_prime,deliver_to_name,customer_email,tracking_number')
         .gte('created_at', startISO)
