@@ -885,6 +885,8 @@ td.sc-moq-td.zero{color:var(--text4,#94a3b8)}
 .sc-brj .brj-go{background:var(--red,#dc2626)}
 .sc-brj .brj-go:disabled{opacity:.6;cursor:progress}
 /* a cheaper line that's been rejected */
+.sc-rv-note{display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:10px;font-weight:700;color:#b45309;background:#fef3c7;border:1px solid #fde68a;border-radius:6px;padding:1px 6px;white-space:nowrap}
+.sc-rv-note svg{width:10px;height:10px}
 
 /* Cashback card (under the catalog progress ring) */
 .sc-cb{background:#fff;border:1px solid #e2e8f0;border-radius:var(--r);padding:10px 12px 11px;margin-bottom:7px;animation:fadeSlideUp .3s .04s ease both;transition:border-color .15s,box-shadow .15s}
@@ -2166,7 +2168,7 @@ html+=`<tr data-kid="${id}" style="animation-delay:${Math.min(i,20)*0.02}s">
           <option value="" ${!status?'selected':''}>—</option>
           <option value="Approved" ${status==='Approved'?'selected':''}>Approved</option>
           <option value="Rejected" ${status==='Rejected'?'selected':''}>Rejected</option>
-        </select>
+        </select>${scReviewNote(r)}
       </td>
       <td id="agent_${id}" style="font-size:11px;color:var(--text3);max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.agent||'')}">${esc(scFirstName(r.agent))}</td>
       <td>
@@ -3039,7 +3041,7 @@ function renderAllCatalog(){
             <option value="" ${!status?'selected':''}>—</option>
             <option value="Approved" ${status==='Approved'?'selected':''}>Approved</option>
             <option value="Rejected" ${status==='Rejected'?'selected':''}>Rejected</option>
-          </select>
+          </select>${scReviewNote(r)}
         </td>
         <td id="ac_agent_${rid}" style="font-size:11px;color:var(--text3)" title="${esc(r.agent||'')}">${esc(scFirstName(r.agent))}</td>
         <td>
@@ -3499,6 +3501,10 @@ removeToast(tid);
     const doThImport=async()=>{
       const tid2=toast('Importing…','loading',0);
       let insertedCount=0,updatedCount=0;
+      // EANs this upload can change the cheapest supplier for: the file's EANs plus the ones being removed
+      const chkEans=[...deduped.map(r=>r.ean),...(existing||[]).filter(r=>toDelete.includes(r.id)).map(r=>r.ean)];
+      let cheapBefore=new Set();
+      try{cheapBefore=await scRejectedCheapest(chkEans);}catch(e){console.warn('[now cheapest check]',e);cheapBefore=null;}
       try{
         // Inserts
         const BATCH=500;
@@ -3574,6 +3580,10 @@ toUpdate.forEach(u=>{
         removeToast(tid2);
         closeImportDrawer();
 
+        // Rejected lines that are now the cheapest because of this upload → back to review
+        const unrej=cheapBefore?await scUnrejectNowCheapest(chkEans,cheapBefore):0;
+        if(unrej){renderCatalog();toast(`${unrej} rejected line${unrej!==1?'s are':' is'} now the cheapest — back to review`,'info',5000);}
+
         // Post-import summary modal
         showImportSummary(insertedCount,updatedCount,skipped,toUpdate,skippedIncomplete);
       }catch(e){
@@ -3594,6 +3604,33 @@ showImportConfirm(toInsertNew.length,toUpdate,skipped,skippedIncomplete,doThImpo
 
 
 let _scImpPriceNote={bad:0,kept:0};
+/* "Now cheapest — was rejected": shown until someone sets the line's status again */
+function scReviewNote(r){
+  if(!r||!r.review_note||r.status==='Approved'||r.status==='Rejected')return'';
+  return `<div class="sc-rv-note" title="${esc(r.review_note)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/></svg>${esc(r.review_note)}</div>`;
+}
+/* Rejected lines that are now the cheapest for their EAN (among the given EANs) */
+async function scRejectedCheapest(eans){
+  const list=[...new Set((eans||[]).filter(Boolean).map(String))],out=new Set();
+  for(let i=0;i<list.length;i+=2000){
+    const{data,error}=await sb.rpc('catalog_rejected_cheapest',{p_eans:list.slice(i,i+2000)});
+    if(error)throw error;(data||[]).forEach(r=>out.add(String(r.id)));
+  }
+  return out;
+}
+/* After an upload: lines that became "rejected but cheapest" because of it go back to review */
+async function scUnrejectNowCheapest(eans,before){
+  try{
+    const after=await scRejectedCheapest(eans);
+    const ids=[...after].filter(id=>!before.has(id));
+    if(!ids.length)return 0;
+    const d=new Date(),note=`Now cheapest — was rejected (${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')})`;
+    for(let i=0;i<ids.length;i+=500){const{error}=await sb.from('catalog').update({status:'New',agent:null,review_note:note}).in('id',ids.slice(i,i+500));if(error)throw error;}
+    const set=new Set(ids);
+    [catalogData,allCatalogData].forEach(arr=>(arr||[]).forEach(r=>{if(set.has(String(r.id))){r.status='New';r.agent=null;r.review_note=note;}}));
+    return ids.length;
+  }catch(e){console.warn('[now cheapest check]',e);return 0;}
+}
 function showImportConfirm(newCount,updates,skipped,incomplete,onConfirm,onCancel,toDelete=[]){
   const body=document.getElementById('scImportDrawerBody');
   const foot=document.getElementById('scImportDrawerFoot');
