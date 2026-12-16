@@ -683,10 +683,11 @@
 .cbf-btn.on { background: #eff6ff !important; border-color: #bfdbfe !important; color: #1d4ed8 !important; }
 .cbf-n { display: none; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: #2563eb; color: #fff; font-size: 10.5px; font-weight: 700; align-items: center; justify-content: center; line-height: 1; }
 .cbf-n.on { display: inline-flex; }
-.cbf-pop { font-family: 'Inter', system-ui, sans-serif; position: fixed; z-index: 1250; width: 372px; max-width: calc(100vw - 24px); background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 18px 48px rgba(15,23,42,.18); display: none; flex-direction: column; overflow: hidden; color: #0f172a; }
+.cbf-pop { font-family: 'Inter', system-ui, sans-serif; position: fixed; z-index: 1250; width: 480px; max-width: calc(100vw - 24px); background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 18px 48px rgba(15,23,42,.18); display: none; flex-direction: column; overflow: hidden; color: #0f172a; }
 .cbf-pop.open { display: flex; animation: cbfIn .14s ease-out; }
 @keyframes cbfIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-.cbf-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px 11px 18px; border-bottom: 1px solid #f1f5f9; }
+.cbf-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid #f1f5f9; }
+.cbf-title { white-space: nowrap; }
 .cbf-head .dl-head-ic { width: 30px; height: 30px; border-radius: 9px; }
 .cbf-head .dl-head-ic svg { width: 16px; height: 16px; }
 .cbf-title { font-size: 13.5px; font-weight: 700; }
@@ -723,8 +724,9 @@
 .cbf-pop .cbf-foot { padding: 10px 12px 10px 16px; gap: 10px; }
 .cbf-pop .cbf-foot-txt { white-space: normal; line-height: 1.4; font-size: 11.5px; }
 /* tabs */
-.cbf-tabs { display: flex; gap: 3px; margin: 10px 16px 2px; padding: 3px; background: #f1f5f9; border-radius: 10px; }
-.cbf-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; border: none; border-radius: 8px; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: #64748b; cursor: pointer; }
+.cbf-tabs-slot { flex-shrink: 0; }
+.cbf-tabs { display: flex; gap: 3px; padding: 3px; background: #f1f5f9; border-radius: 10px; }
+.cbf-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: none; border-radius: 8px; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: #64748b; cursor: pointer; white-space: nowrap; }
 .cbf-tab svg { width: 14px; height: 14px; }
 .cbf-tab:hover { color: #0f172a; }
 .cbf-tab.on { background: #fff; color: #0f172a; box-shadow: 0 0 0 1px #e2e8f0, 0 1px 2px rgba(0,0,0,.04); }
@@ -3999,7 +4001,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
   function dlPlace() {
     const pop = document.getElementById('cbFltPop'), btn = document.getElementById('cbPdfBtn');
     if (!pop || !btn || !pop.classList.contains('open')) return;
-    const r = btn.getBoundingClientRect(), w = Math.min(372, window.innerWidth - 24);
+    const r = btn.getBoundingClientRect(), w = Math.min(480, window.innerWidth - 24);
     pop.style.width = w + 'px';
     pop.style.left = Math.max(12, Math.min(r.right - w, window.innerWidth - w - 12)) + 'px';
     pop.style.top = (r.bottom + 8) + 'px';
@@ -4017,6 +4019,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
         <div class="dl-head-ic ${mode}">${dlI(M.ic)}</div>
         <div><div class="cbf-title">Filter ${{ tobuy: 'To Purchase', inquire: 'Inquire', purchased: 'Purchased' }[mode]}</div></div>
         <button class="dl-reset" id="dlReset" onclick="window.dlReset()" style="visibility:hidden">Reset</button>
+        <div class="cbf-tabs-slot" id="cbfTabsSlot"></div>
       </div>
       <div class="dl-body" id="dlBody"><div class="dl-loading"><i></i>Loading ${mode === 'purchased' ? 'purchase history' : 'basket lines'}…</div></div>
       <div class="cbf-foot" id="dlFoot" style="display:none"></div>`;
@@ -4203,7 +4206,8 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
     const tabs = `<div class="cbf-tabs" role="tablist">
       <button type="button" role="tab" class="cbf-tab${tab === 'when' ? ' on' : ''}" aria-selected="${tab === 'when'}" onclick="window.cbfTab('when')">${dlI('cal')}${s.mode === 'purchased' ? 'Date' : 'Date &amp; age'}${n1 ? `<span class="n">${n1}</span>` : ''}</button>
       <button type="button" role="tab" class="cbf-tab${tab === 'lines' ? ' on' : ''}" aria-selected="${tab === 'lines'}" onclick="window.cbfTab('lines')">${dlI('sliders')}Filters${n2 ? `<span class="n">${n2}</span>` : ''}</button></div>`;
-    const h = tabs + (tab === 'when' ? h1 : h2);
+    const slot = document.getElementById('cbfTabsSlot'); if (slot) slot.innerHTML = tabs;   // tabs sit in the header, on the title's line
+    const h = tab === 'when' ? h1 : h2;
     const oldStrip = document.getElementById('dlSups'), supLeft = oldStrip ? oldStrip.scrollLeft : (s.supLeft || 0);
     body.innerHTML = h; body.scrollTop = body.dataset.tab === tab ? top : 0; body.dataset.tab = tab;
     if (tab === 'when') {
