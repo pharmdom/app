@@ -1325,6 +1325,19 @@
     S.watch = watch;
     S.pos = cyc ? await fetchAll('test_replen2_po_lines', '*', q => q.eq('cycle_id', cyc.id).order('expected_date', { ascending:true })) : [];
     await Promise.all([loadPrices(), loadLastBuys()]);
+    fillVeeqoImages();
+  }
+  // Lines still without an image: fill from the latest Veeqo order image for the EAN (runs in the background)
+  async function fillVeeqoImages(){
+    try {
+      const { data, error } = await sb.rpc('test_replen2_fill_veeqo_images');
+      if (error || !data || !data.length) return;
+      data.forEach(d => {
+        const t = d.tbl === 'watch' ? S.watch.find(w => w.sku === d.sku) : S.bySku[d.sku];
+        if (t && !t.image_url) t.image_url = d.image_url;
+      });
+      if (typeof renderAll === 'function') renderAll();
+    } catch(e) { /* images are a nice-to-have; never block the page */ }
   }
   async function loadPrices(){
     S.prices = {};
