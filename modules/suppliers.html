@@ -2268,7 +2268,8 @@ function renderCatalog(){
   const colMode=sup.has_moq?'moq':sup.has_stock?'stock':'';
   // MOQ widths come from every MOQ value this supplier has (so the column doesn't jump between pages)
   const moqW=colMode==='moq'?scMoqColW(scFacetRows()||display,'moq'):colMode?scMoqColW(display,colMode):0;
-  const eanW=sup.has_lead?152:110;   // room for 'Lead time: 4-5 wks' / 'In Stock: 1,240' under the EAN
+  // every lead time this supplier has (from the database) + the stock figures on this page
+  const eanW=Math.max(sup.has_lead?152:110,scMetaColW([...(scFacetRows()||[]),...display],'cat',20));   // room for 'Lead time: 4-5 wks' / 'In Stock: 1,240' under the EAN
   let html=`<table class="sc-cat-table" style="table-layout:fixed">
   <colgroup>
     ${bulkSelectMode?'<col style="width:32px">'  :''}
@@ -3163,7 +3164,8 @@ function renderAllCatalog(){
   // columns that can give up space on narrow screens, down to a floor; Cost, Status and the delete button keep full size
   // Supplier and Agent show first names only, so they need less room — the space goes to the product name and its price tags
   const supW=scAcSupColW();
-  const acCols={ean:[152,124],cat:[108,72],sup:[supW,supW],moq:[acMoq?acMoqW:0,acMoq?Math.min(acMoqW,62):0],agent:[72,56]};
+  const metaW=scMetaColW(display,'ac',30);
+  const acCols={ean:[Math.max(152,metaW),Math.max(124,metaW)],cat:[108,72],sup:[supW,supW],moq:[acMoq?acMoqW:0,acMoq?Math.min(acMoqW,62):0],agent:[72,56]};
   const acKeep=94+124+40+(acBulkMode?32:0);
   let acNeed=Object.values(acCols).reduce((t,c)=>t+c[0],0)+acKeep+400-acAvail;   // 400: room for the product name and its price tags on one line
   const acW={};
@@ -4233,6 +4235,17 @@ function scMetaTags(r,ctx){
   if(li.kind==='stock')return `<div class="sc-meta"><span class="sc-meta-t instock" ${tip}>${ic('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>')}In Stock${q?`: ${esc(q)}`:''}</span></div>`;
   if(li.kind==='due')return `<div class="sc-meta"><span class="sc-meta-t due" ${tip}>${ic('<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>')}Due in${q?`: ${esc(q)}`:''}</span></div>`;
   return `<div class="sc-meta"><span class="sc-meta-t lead" ${tip}>${ic('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>')}Lead time: ${esc(li.label)}</span></div>`;
+}
+/* EAN column: wide enough for the longest tag under the EAN (Lead time: 1-2 wks, In Stock: 1,240, Due in…) so none is cut off */
+let _scMetaCtx=null;
+function scMetaColW(rows,ctx,pad){
+  if(!_scMetaCtx)_scMetaCtx=document.createElement('canvas').getContext('2d');
+  const ff=getComputedStyle(document.body).fontFamily||'sans-serif';
+  _scMetaCtx.font='700 11px '+ff;     // a touch bolder than the tag, so the measure never comes up short
+  const dec=t=>t.replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
+  let w=0;const seen=new Set();
+  (rows||[]).forEach(r=>{const h=scMetaTags(r,ctx);if(!h)return;const t=dec(h);if(seen.has(t))return;seen.add(t);w=Math.max(w,_scMetaCtx.measureText(t).width);});
+  return w?Math.min(Math.ceil(w)+14+pad,200+pad):0;     // + icon and its gap, + the cell's side padding (an unusually long note is capped and shows in full on hover)
 }
 /* MOQ column (before Cost): only when the lines shown have MOQ values; sized to the longest value */
 let _scMoqCtx=null;
