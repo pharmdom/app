@@ -1882,6 +1882,8 @@ if (wantRepl) {
     };
   }
   // Money in thousands / millions, 2 decimal places (£16,405 → £16.41k); under £1,000 stays as it is
+  // Days of stock left as whole days (36.707… → 37); under half a day shows as <1
+  function _cbDays(d) { d = +d || 0; return d > 0 && d < 0.5 ? '<1' : String(Math.round(d)); }
   function _cbK2(v) {
     v = +v || 0; const a = Math.abs(v);
     if (a < 1000) return fmtGBP(v);
@@ -2240,7 +2242,7 @@ window.setCbFilter = function(f) { _cbFilter=f; _cbPage=1; _updateTypeDropdown()
       const total=cost*qty; const dl=parseFloat(p.days_left)||0;
       kpis=`<div class="cb-kpi"><div class="cb-kpi-label">Orig. Cost</div><div class="cb-kpi-val" style="color:rgba(255,255,255,.55);font-size:13px;">${origCost>0?'£'+origCost.toFixed(2):'—'}</div></div>
             <div class="cb-kpi"><div class="cb-kpi-label">Total Value</div><div class="cb-kpi-val">${total>0?fmtGBP(total):'—'}</div></div>
-            <div class="cb-kpi"><div class="cb-kpi-label">${dl<=0?'Stock':'Days left'}</div><div class="cb-kpi-val" style="color:${dl<=0?'#f87171':dl<7?'#f87171':dl<20?'#fbbf24':'#4ade80'};">${dl<=0?'OOS':dl+'d'}</div></div>`;
+            <div class="cb-kpi"><div class="cb-kpi-label">${dl<=0?'Stock':'Days left'}</div><div class="cb-kpi-val" style="color:${dl<=0?'#f87171':dl<7?'#f87171':dl<20?'#fbbf24':'#4ade80'};">${dl<=0?'OOS':_cbDays(dl)+'d'}</div></div>`;
     }
 
 const imgUrl = p.image_url || '';
@@ -2342,7 +2344,7 @@ ${isPurchased?`<div class="cb-info-card">
       const cost=_cbReplDisplayCost(p); const qty=parseInt(p.order_qty)||0;
       const dl=parseFloat(p.days_left)||0;
       const daysCls=dl<=0?'#dc2626':dl<7?'#dc2626':dl<20?'#92400e':'#15803d';
-      const daysTxt=dl<=0?'Out of stock':dl+'d left';
+      const daysTxt=dl<=0?'Out of stock':_cbDays(dl)+'d left';
       _cbCostBaseline['repl::'+p.sku] = cost || null;
       html = `
         <div class="cb-sec-label">Product Info</div>
@@ -3523,7 +3525,7 @@ function _replListCard(p,isPurchased,isInquire) {
     const cost=_cbReplDisplayCost(p); const qty=parseInt(p.order_qty)||0;
     const total=cost*qty; const dl=parseFloat(p.days_left)||0;
     const daysCls=dl<=0?'#dc2626':dl<7?'#dc2626':dl<20?'#92400e':'#15803d';
-    const daysTxt=dl<=0?'Out of stock':dl+'d left';
+    const daysTxt=dl<=0?'Out of stock':_cbDays(dl)+'d left';
     const tagCls=isPurchased?'pur':isInquire?'inq':'repl';
     const tagTxt=isPurchased?'Purchased':isInquire?'Inquire':'Replenishment';
     const cardCls=isPurchased?'purchased':isInquire?'inquire':'repl';
@@ -3578,7 +3580,7 @@ function _refreshHeroKpis() {
       const total=cost*qty; const dl=parseFloat(p.days_left)||0;
       kpis=`<div class="cb-kpi"><div class="cb-kpi-label">Orig. Cost</div><div class="cb-kpi-val" style="color:rgba(255,255,255,.55);font-size:13px;">${origCost>0?'£'+origCost.toFixed(2):'—'}</div></div>
             <div class="cb-kpi"><div class="cb-kpi-label">Total Value</div><div class="cb-kpi-val">${total>0?fmtGBP(total):'—'}</div></div>
-            <div class="cb-kpi"><div class="cb-kpi-label">${dl<=0?'Stock':'Days left'}</div><div class="cb-kpi-val" style="color:${dl<=0?'#f87171':dl<7?'#f87171':dl<20?'#fbbf24':'#4ade80'};">${dl<=0?'OOS':dl+'d'}</div></div>`;
+            <div class="cb-kpi"><div class="cb-kpi-label">${dl<=0?'Stock':'Days left'}</div><div class="cb-kpi-val" style="color:${dl<=0?'#f87171':dl<7?'#f87171':dl<20?'#fbbf24':'#4ade80'};">${dl<=0?'OOS':_cbDays(dl)+'d'}</div></div>`;
     }
     const kpisEl = document.querySelector('#cbDrawerHero .cb-drawer-kpis');
     if (kpisEl) kpisEl.innerHTML = kpis;
