@@ -841,6 +841,41 @@ function resolveImg(raw){
 
 /* ── UTILS ── */
 function esc(s){return String(s!=null?s:'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+/* Product names shown in one consistent style (same rules as the Basket, Sourcing and Listing). Display only. */
+const CB_KEEP_CAPS = new Set(['APA','SPF','XL','XXL','XS','UK','UV','LED','USB','TV','DIY','PH','BB','CC','HD','UHD','AAA','AA','UHT','PVC','BBQ','VIP','IPL','EDP','EDT','CBD','FX','GB','EU','USA','NHS','LCD','VAT','SOS','PM','UHT','DHA','MCT','CBD','ACV']);
+const CB_SMALL = new Set(['and','or','of','for','with','in','on','the','a','an','to','by','at','per','from']);
+const CB_SEP = /(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)/;
+  const cbIsUnit = w => /^\d/.test(w) || /^[xX]\d+$/.test(w);   // 200ml, 90g, 15's, 4x6, 4pk, 3+, x12
+function cbNiceName(raw) {
+    let s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!s || s === '—') return s || '—';
+    const parts = s.split(CB_SEP);
+    // judge the name's casing on its words only (sizes like 50ML / x6 don't count); mostly-capitals counts as capitals
+    const letters = parts.filter(w => w && !CB_SEP.test(w) && !cbIsUnit(w)).join('').replace(/[^A-Za-z]/g, '');
+    const up = (letters.match(/[A-Z]/g) || []).length;
+    const allUpper = letters.length > 0 && up / letters.length >= 0.8;
+    const allLower = letters.length > 0 && up === 0;
+    let first = true;
+    const title = w => (w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .replace(/'([a-z])([a-z]+)/g, (m, c, r) => r.length >= 1 && !(c === 's' && !r) ? "'" + c.toUpperCase() + r : m);   // L'Oreal, O'Neill
+    const out = parts.map(w => {
+      if (!w || CB_SEP.test(w) && /^(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)$/.test(w)) return w;
+      const isFirst = first; first = false;
+      if (cbIsUnit(w)) return w.toLowerCase().replace(/^(\d+(?:\.\d+)?)l$/, '$1L').replace(/^(\d+)w$/, '$1W');   // 1.5L, 31W (washes)   // sizes lower case; litres as L
+      if (/^[A-Za-z]$/.test(w)) return w.toUpperCase();                                // N/A, (C), T/Paste
+      if (CB_KEEP_CAPS.has(w.toUpperCase())) return w.toUpperCase();
+      if (/[A-Za-z]/.test(w) && /\d/.test(w)) return w.toUpperCase();                // codes like PM125, B12, Q10
+      const wl = w.replace(/[^A-Za-z]/g, '');
+      const wUp = wl && wl === wl.toUpperCase(), wLo = wl && wl === wl.toLowerCase();
+      if (!allUpper && !allLower && !wUp && !wLo) return w;           // deliberately mixed (TRESemme, iPhone)
+      if (!allUpper && !allLower && wUp && wl.length <= 3) return w;  // short code inside a mixed name (PM125)
+      if (!isFirst && CB_SMALL.has(w.toLowerCase())) return w.toLowerCase();
+      return title(w);
+    }).join('');
+    return out.replace(/'S\b/g, "'s");
+  }
+window.cbNiceName = cbNiceName;
+
 function getEffectiveCost(r){
   return r.cost_of_unit;
 }
@@ -1157,7 +1192,7 @@ function buildKanbanCard(r,colour,supplierGroup,groupItems){
   const ean=r.ean||'';
   const cost=r.cost_of_unit;
   const date=fmtDateSh(r.date);
-  const pname=r.product_name||'—';
+  const pname=cbNiceName(r.product_name||'—');
   const rid=String(r.id);
   let html='';
   if(img){html+=`<div class="k-card-img-wrap"><img src="${esc(img)}" alt="" loading="lazy" onerror="this.closest('.k-card-img-wrap').style.display='none'"><button class="k-zoom-btn" onclick="event.stopPropagation();openLightbox('${esc(img)}')" title="View image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button></div>`;}
@@ -1308,7 +1343,7 @@ function closeDrawer(){
 function renderDrawer(row){
   const id=String(row.id);
   const ean=String(row.ean||'—');
-  const name=String(row.product_name||'—');
+  const name=cbNiceName(String(row.product_name||'—'));
   const sup=String(row.supplier_name||'');
   const cf=fmtCost(getEffectiveCost(row));
   const img=resolveImg(row.product_image||'');
@@ -1523,7 +1558,7 @@ function openRejectedModal(){
       const note=r.note||r.rejection_reason||'No reason provided';
       const agent=r.agent||'';
       div.innerHTML=`<div class="rejected-row-info">
-        <div class="rejected-row-name">${esc(r.product_name||'—')}</div>
+        <div class="rejected-row-name">${esc(cbNiceName(r.product_name||'—'))}</div>
         ${sup?`<div class="rejected-row-sup">${esc(sup)}</div>`:''}
         <div class="rejected-row-note">${esc(note)}</div>
         ${agent?`<div style="font-size:10.5px;color:var(--text4);margin-top:4px">${esc(agent)}</div>`:''}
@@ -1682,7 +1717,7 @@ async function openSourcingModal(offer){
     <div class="apw-panel active" data-apw="0">
       ${apwIntro(0)}
       <div class="src-grid2">
-        <div class="src-group src-full"><label class="src-lbl">Product Name *</label><input class="src-inp" id="src_productName" value="${esc(offer.product_name||'')}"></div>
+        <div class="src-group src-full"><label class="src-lbl">Product Name *</label><input class="src-inp" id="src_productName" value="${esc(offer.product_name?cbNiceName(offer.product_name):'')}"></div>
         <div class="src-group"><label class="src-lbl">Agent</label><div class="src-prefill">${esc(_agentName||'—')}</div><input type="hidden" id="src_agent" value="${esc(_agentName||'')}"></div>
         <div class="src-group"><label class="src-lbl">Fulfillment *</label><select class="src-inp" id="src_fulfillment"><option value="">Select…</option><option>FBM</option><option>FBA</option></select></div>
         <div class="src-group"><label class="src-lbl">SAS Combined Sales *</label><input class="src-inp" id="src_keepa" placeholder="e.g. 120"></div>
@@ -2516,7 +2551,7 @@ function showImportOffersSummary(toInsert, duplicates, skipped, supplierName, pr
               <th style="padding:7px 10px;background:var(--surface);border-bottom:1px solid var(--border);text-align:left;font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text4)">Cost</th>
             </tr></thead>
             <tbody>${toInsert.slice(0, 10).map(r => `<tr>
-              <td style="padding:6px 10px;border-bottom:1px solid var(--border2);color:var(--text2);font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.product_name)}</td>
+              <td style="padding:6px 10px;border-bottom:1px solid var(--border2);color:var(--text2);font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cbNiceName(r.product_name))}</td>
               <td style="padding:6px 10px;border-bottom:1px solid var(--border2);color:var(--text3);font-family:var(--mono);font-size:11px">${esc(r.ean || '—')}</td>
               <td style="padding:6px 10px;border-bottom:1px solid var(--border2);color:var(--green);font-weight:700">${r.cost_of_unit != null ? '£' + r.cost_of_unit.toFixed(2) : '—'}</td>
             </tr>`).join('')}</tbody>
@@ -2782,7 +2817,7 @@ function renderBySupplier(data,area){
     return `<tr class="${appr?'appr':''}" data-id="${esc(rid)}">
       <td class="bs-img">${img?`<img src="${esc(img)}" alt="" loading="lazy" onerror="this.remove()">`:''}</td>
       <td class="bs-ean">${esc(r.ean||'—')}</td>
-      <td class="bs-pn"><div title="${esc(r.product_name||'')}">${esc(r.product_name||'—')}</div>${appr?'<span class="bs-appr">Approved</span>':''}${sub}</td>
+      <td class="bs-pn"><div title="${esc(cbNiceName(r.product_name||''))}">${esc(cbNiceName(r.product_name||'—'))}</div>${appr?'<span class="bs-appr">Approved</span>':''}${sub}</td>
       <td class="bs-price"><span class="bs-pill ${cheapest?'best':beat?'beat':''}" title="${cheapest?'Cheapest of the suppliers offering this EAN · ':beat?esc(ofCanon(beat.name))+' offers it for less · ':''}Click for details">${cheapest?ic('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'):''}${fmtCost(c)}</span></td>
       <td class="bs-oth">${oth}</td>
       <td class="bs-catp">${cat}</td>
@@ -2829,7 +2864,7 @@ function ofBulkRejectCheaper(){
       <button class="of-brj-x" data-act="x" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
     <div class="of-brj-b">
       <div class="of-brj-sum"><div class="big">${f(rows.length)}</div><div class="sub">offer${rows.length!==1?'s':''} to reject<br><span>another supplier is cheaper for ${rows.length!==1?'each of these':'this one'}</span></div></div>
-      <div class="of-brj-list">${rows.slice(0,300).map(({r,beat})=>`<div class="of-brj-row"><span class="nm" title="${esc(r.product_name||'')}">${esc(r.product_name||r.ean||'—')}</span><span class="mine">${fmtCost(ofCost(r))}</span><span class="vs">${esc(ofCanon(beat.name))} <b>${fmtCost(beat.cost)}</b></span></div>`).join('')}${rows.length>300?`<div class="of-brj-row more">+ ${f(rows.length-300)} more</div>`:''}</div>
+      <div class="of-brj-list">${rows.slice(0,300).map(({r,beat})=>`<div class="of-brj-row"><span class="nm" title="${esc(cbNiceName(r.product_name||''))}">${esc(r.product_name?cbNiceName(r.product_name):(r.ean||'—'))}</span><span class="mine">${fmtCost(ofCost(r))}</span><span class="vs">${esc(ofCanon(beat.name))} <b>${fmtCost(beat.cost)}</b></span></div>`).join('')}${rows.length>300?`<div class="of-brj-row more">+ ${f(rows.length-300)} more</div>`:''}</div>
       <div class="of-brj-note">Rejected offers leave the board and stay out of future uploads unless ${esc(sup)} offers them again at a lower price. You can still see them under <b>Rejected</b>.</div>
       <div class="of-brj-prog" hidden><div class="bar"><i></i></div><div class="t"></div></div>
     </div>
