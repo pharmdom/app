@@ -1035,6 +1035,42 @@ const CB_REVEAL_STEP = 15;
  
   /* ── UTILS ── */
   function escH(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  /* Product names: one consistent style for display only (stored names are never changed).
+     ALL CAPS / all lower case / mixed → Title Case; sizes & counts (200ml, 90g, 15's, 4x6, 4pk) stay lower case;
+     short codes (APA, SPF, XL…) stay in capitals; words already in mixed case (TRESemmé, iPhone) are left alone. */
+  const CB_KEEP_CAPS = new Set(['APA','SPF','XL','XXL','XS','UK','UV','LED','USB','TV','DIY','PH','BB','CC','HD','UHD','AAA','AA','UHT','PVC','BBQ','VIP','IPL','EDP','EDT','CBD','FX','GB','EU','USA','NHS','LCD','VAT','SOS','PM','UHT','DHA','MCT','CBD','ACV']);
+  const CB_SMALL = new Set(['and','or','of','for','with','in','on','the','a','an','to','by','at','per','from']);
+  const CB_SEP = /(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)/;
+  const cbIsUnit = w => /^\d/.test(w) || /^[xX]\d+$/.test(w);   // 200ml, 90g, 15's, 4x6, 4pk, 3+, x12
+  function cbNiceName(raw) {
+    let s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!s || s === '—') return s || '—';
+    const parts = s.split(CB_SEP);
+    // judge the name's casing on its words only (sizes like 50ML / x6 don't count); mostly-capitals counts as capitals
+    const letters = parts.filter(w => w && !CB_SEP.test(w) && !cbIsUnit(w)).join('').replace(/[^A-Za-z]/g, '');
+    const up = (letters.match(/[A-Z]/g) || []).length;
+    const allUpper = letters.length > 0 && up / letters.length >= 0.8;
+    const allLower = letters.length > 0 && up === 0;
+    let first = true;
+    const title = w => (w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .replace(/'([a-z])([a-z]+)/g, (m, c, r) => r.length >= 1 && !(c === 's' && !r) ? "'" + c.toUpperCase() + r : m);   // L'Oreal, O'Neill
+    const out = parts.map(w => {
+      if (!w || CB_SEP.test(w) && /^(\s+|-|\/|\(|\)|,|&|\+|\[|\]|\.)$/.test(w)) return w;
+      const isFirst = first; first = false;
+      if (cbIsUnit(w)) return w.toLowerCase().replace(/^(\d+(?:\.\d+)?)l$/, '$1L');   // sizes lower case; litres as L
+      if (/^[A-Za-z]$/.test(w)) return w.toUpperCase();                                // N/A, (C), T/Paste
+      if (CB_KEEP_CAPS.has(w.toUpperCase())) return w.toUpperCase();
+      if (/[A-Za-z]/.test(w) && /\d/.test(w)) return w.toUpperCase();                // codes like PM125, B12, Q10
+      const wl = w.replace(/[^A-Za-z]/g, '');
+      const wUp = wl && wl === wl.toUpperCase(), wLo = wl && wl === wl.toLowerCase();
+      if (!allUpper && !allLower && !wUp && !wLo) return w;           // deliberately mixed (TRESemme, iPhone)
+      if (!allUpper && !allLower && wUp && wl.length <= 3) return w;  // short code inside a mixed name (PM125)
+      if (!isFirst && CB_SMALL.has(w.toLowerCase())) return w.toLowerCase();
+      return title(w);
+    }).join('');
+    return out.replace(/'S\b/g, "'s");
+  }
+  window.cbNiceName = cbNiceName;
   function escA(s) { return String(s||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
   function fmtVal(v) { const n=parseFloat(v); return isNaN(n)?'—':n.toLocaleString('en-GB'); }
   function fmtGBP(v) { const n=parseFloat(v); return isNaN(n)?'—':'£'+n.toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2}); }
@@ -2020,7 +2056,7 @@ window.setCbFilter = function(f) { _cbFilter=f; _cbPage=1; _updateTypeDropdown()
     const isInquire   = _cbTab==='inquire';
 
     /* ── Hero ── */
-    const name = type==='nl' ? (p.product_name||'—') : (p.name||'—');
+    const name = cbNiceName(type==='nl' ? (p.product_name||'—') : (p.name||'—'));
     const eanDisplay = type==='nl'
       ? ((p.code||'').split(',')[0].split(':')[0].trim() || '—')
       : (p.ean||'—');
@@ -2237,7 +2273,7 @@ ${isPurchased?`<div class="cb-info-card">
                 const cost=parseFloat(m.cost); const isBest=cost===bestCost;
                 return `<tr${isBest?' class="best-price"':''}>
                   <td style="font-weight:600;">${escH(m.supplier_name||'—')}${isBest?'<span class="cb-catalog-best">BEST</span>':''}</td>
-                  <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escH(m.product_name||'')}">${escH(m.product_name||'—')}</td>
+                  <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escH(cbNiceName(m.product_name||''))}">${escH(cbNiceName(m.product_name||'—'))}</td>
                   <td style="font-weight:700;color:${isBest?'#15803d':'#0f172a'};">${!isNaN(cost)?fmtGBP(cost):'—'}</td>
                   <td style="color:#94a3b8;">${m.old_cost?fmtGBP(m.old_cost):'—'}</td>
                 </tr>`;
@@ -3212,7 +3248,7 @@ function _nlCard(p,isPurchased,isInquire) {
       <div style="display:flex;align-items:center;gap:9px;margin-bottom:6px;">
         ${poAble ? `<div class="cb-po-av">${_avatar(p.image_url||'', p.product_name, tagCls)}<label class="cb-po-check" title="Select for a PO request" onclick="event.stopPropagation()"><input type="checkbox"${poOn?' checked':''} onchange="window.cbPoToggle('${escA(poKey)}',this.checked)"><span></span></label></div>` : _avatar(p.image_url||'', p.product_name, tagCls)}
          <div style="flex:1;min-width:0;">
-          <div class="cb-card-name" title="${escH(p.product_name||'')}">${escH(p.product_name||'—')}</div>
+          <div class="cb-card-name" title="${escH(cbNiceName(p.product_name||''))}">${escH(cbNiceName(p.product_name||'—'))}</div>
           <div class="cb-card-meta">
             ${daysBadge}
             <div style="display:flex;align-items:center;gap:5px;margin-left:auto;">
@@ -3242,7 +3278,7 @@ function _replCard(p,isPurchased,isInquire) {
       <div style="display:flex;align-items:center;gap:9px;margin-bottom:6px;">
         ${poAble ? `<div class="cb-po-av">${_avatar(p.image_url||'', p.name, tagCls)}<label class="cb-po-check" title="Select for a PO request" onclick="event.stopPropagation()"><input type="checkbox"${poOn?' checked':''} onchange="window.cbPoToggle('${escA(poKey)}',this.checked)"><span></span></label></div>` : _avatar(p.image_url||'', p.name, tagCls)}
 <div style="flex:1;min-width:0;">
-          <div class="cb-card-name" title="${escH(p.name||'')}">${_cbIsTest(p)?'<span class="cb-test-tag" title="From the Test page — not counted in any totals">Test</span>':''}${escH(p.name||'—')}</div>
+          <div class="cb-card-name" title="${escH(cbNiceName(p.name||''))}">${_cbIsTest(p)?'<span class="cb-test-tag" title="From the Test page — not counted in any totals">Test</span>':''}${escH(cbNiceName(p.name||'—'))}</div>
           <div class="cb-card-meta">
             ${daysBadge}
             <div style="display:flex;align-items:center;gap:5px;margin-left:auto;">
@@ -3266,7 +3302,7 @@ function _replCard(p,isPurchased,isInquire) {
       <div style="display:flex;align-items:center;gap:10px;">
         ${_avatar(p.image_url||'', p.product_name, tagCls)}
         <div style="flex:1;min-width:0;">
-          <div class="cb-list-card-name" title="${escH(p.product_name||'')}">${escH(p.product_name||'—')}</div>
+          <div class="cb-list-card-name" title="${escH(cbNiceName(p.product_name||''))}">${escH(cbNiceName(p.product_name||'—'))}</div>
           <div class="cb-list-card-meta">
             <span class="cb-card-sup">${escH(p.supplier_name||'—')}</span>
             ${!isNaN(cost)?`<span style="font-size:11px;font-weight:600;color:#374151;">£${cost.toFixed(2)}/unit</span>`:''}
@@ -3292,7 +3328,7 @@ function _replListCard(p,isPurchased,isInquire) {
       <div style="display:flex;align-items:center;gap:10px;">
         ${_avatar(p.image_url||'', p.name, tagCls)}
         <div style="flex:1;min-width:0;">
-          <div class="cb-list-card-name" title="${escH(p.name||'')}">${escH(p.name||'—')}</div>
+          <div class="cb-list-card-name" title="${escH(cbNiceName(p.name||''))}">${escH(cbNiceName(p.name||'—'))}</div>
           <div class="cb-list-card-meta">
             <span class="cb-card-sup">${escH(p.supplier_name||'—')}</span>
             <span style="font-size:11px;font-weight:700;color:${daysCls};">${daysTxt}</span>
@@ -3653,7 +3689,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
       const dl = parseFloat(p.days_left);
       return {
         kind, p,
-        name: (isNL ? p.product_name : p.name) || '—',
+        name: cbNiceName((isNL ? p.product_name : p.name) || '—'),
         ean: isNL ? (((p.code||'').split(',')[0].split(':')[0].trim()) || '—') : (p.ean || '—'),
         supplier: (p.supplier_name || '').trim(),
         qty, cost, total: qty * cost, orig, trend, hist: h,
@@ -4373,7 +4409,7 @@ ${sections}
         const p = fresh[k] || v.item;
         const gone = v.kind==='nl' ? !!p.purchased : (p.action && p.action !== 'basket');
         if (gone || (p.supplier_name||'').trim()) { skipped++; return; }
-        const name = (v.kind==='nl' ? p.product_name : p.name) || '—';
+        const name = cbNiceName((v.kind==='nl' ? p.product_name : p.name) || '—');
         const ean = v.kind==='nl' ? ((p.code||'').split(',')[0].split(':')[0].trim() || '—') : (p.ean || p.sku || '—');
         const units = _cbPoUnits(v.kind, p);
         const price = v.kind==='nl' ? parseFloat(p.cost_of_unit) : _cbReplDisplayCost(p);
