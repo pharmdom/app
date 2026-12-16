@@ -907,6 +907,15 @@ td.sc-moq-td.zero{color:var(--text4,#94a3b8)}
 .sc-cb-kv .sc-badge{font-size:10.5px}
 .sc-kpi-grid.sc-kpi-3 .sc-kpi:first-child{grid-column:1/-1}
 .sc-cb-kv .sc-badge{white-space:nowrap}
+.sc-load-pill{position:fixed;right:22px;bottom:20px;z-index:9600;display:flex;align-items:center;gap:9px;padding:9px 14px;border-radius:100px;background:#0f172a;color:#e2e8f0;font-size:12px;font-weight:600;font-family:var(--font);box-shadow:0 12px 30px -8px rgba(15,23,42,.45);transition:opacity .25s,transform .25s;animation:scPillIn .25s ease}
+.sc-load-pill b{color:#fff;font-variant-numeric:tabular-nums}
+.sc-load-pill .bar{width:84px;height:4px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
+.sc-load-pill .bar i{display:block;height:100%;width:2%;background:#60a5fa;border-radius:4px;transition:width .4s ease}
+.sc-load-pill .sc-spin{border-color:rgba(255,255,255,.25);border-top-color:#fff}
+.sc-load-pill.out{opacity:0;transform:translateY(8px)}
+body:has(#scAllCatOverlay.open) #scLoadPill-sup{display:none}
+body:not(:has(#scAllCatOverlay.open)) #scLoadPill-ac{display:none}
+@keyframes scPillIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 </style>
 
 
@@ -1462,8 +1471,20 @@ async function selectSupplier(sid){
     document.getElementById('scCatCount').style.display='none';
   }
 
-  const{data:cats,error:cErr}=await sb.from('catalog').select('*').eq('supplier_id',sid).order('product_name').limit(10000);
-  if(cErr){toast('Failed to load catalog: '+cErr.message,'error');return;}
+  const tok=++_supLoadToken;scLoadPill('sup',0,0,true);
+  let cats;
+  try{
+    cats=await scStreamCatalog(q=>q.eq('supplier_id',sid),(rows,loaded,total,done)=>{
+      if(tok!==_supLoadToken||currentSupId!==sid)return;
+      scLoadPill('sup',loaded,total,done);
+      if(cached.length&&!done)return;               // already showing cached lines: swap in once, at the end
+      catalogData=scMergeLocal(rows.slice(),t0);
+      renderCatalog();
+      const c=document.getElementById('scCatCount');c.style.display='';c.innerHTML=scStatsHtml(scVisible(catalogData));
+    },()=>tok!==_supLoadToken);
+  }catch(e){scLoadPill('sup',0,0,true);toast('Failed to load catalog: '+(e.message||e),'error');return;}
+  if(tok!==_supLoadToken)return;
+  scLoadPill('sup',0,0,true);
   const freshRows=scMergeLocal(cats||[],t0);
   _scLoadedSups.add(sid);
   if(currentSupId!==sid){
@@ -2998,6 +3019,45 @@ async function acBulkDelete(){
 /* ── ALL CATALOG ── */
 let _acAllData = [];  // full dataset for search
 
+/* ── Progressive loading: show the first lines straight away, keep filling in (in name order) ── */
+const SC_STREAM_PAGE=2000;
+async function scStreamCatalog(filt,onChunk,isStale){
+  const head=await filt(sb.from('catalog').select('id',{count:'exact',head:true}));
+  if(head.error)throw head.error;
+  const total=head.count||0,starts=[];
+  for(let f=0;f<total;f+=SC_STREAM_PAGE)starts.push(f);
+  if(!starts.length){onChunk([],0,0,true);return[];}
+  const parts=new Array(starts.length);let next=0,flushed=0;const rows=[];
+  const flush=()=>{while(flushed<parts.length&&parts[flushed]){rows.push(...parts[flushed]);flushed++;}};
+  let lastPaint=0;
+  async function worker(){
+    while(next<starts.length){
+      if(isStale())return;
+      const n=next++,f=starts[n];
+      const{data,error}=await filt(sb.from('catalog').select('*')).order('product_name').order('id').range(f,f+SC_STREAM_PAGE-1);
+      if(error)throw error;
+      parts[n]=data||[];
+      const before=flushed;flush();
+      if(flushed>before&&!isStale()){const now=Date.now();const done=flushed===parts.length;
+        if(done||flushed===1||now-lastPaint>900){lastPaint=now;onChunk(rows,rows.length,total,done);}}
+    }
+  }
+  await Promise.all([worker(),worker(),worker()]);
+  return rows;
+}
+// "Loading more products · 12,000 of 58,995" pill with a progress bar (bottom-right); hidden when done
+function scLoadPill(key,loaded,total,done){
+  const id='scLoadPill-'+key;
+  let el=document.getElementById(id);
+  if(done||!total){if(el){el.classList.add('out');setTimeout(()=>el&&el.remove(),300);}return;}
+  if(!el){el=document.createElement('div');el.id=id;el.className='sc-load-pill';
+    el.innerHTML='<span class="sc-spin sc-spin-sm dark"></span><span class="t"></span><span class="bar"><i></i></span>';document.body.appendChild(el);}
+  el.classList.remove('out');
+  const pct=Math.max(2,Math.min(100,Math.round(loaded/total*100)));
+  el.querySelector('.t').innerHTML=`Loading more products · <b>${loaded.toLocaleString('en-GB')}</b> of ${total.toLocaleString('en-GB')}`;
+  el.querySelector('.bar i').style.width=pct+'%';
+}
+let _acLoadToken=0,_supLoadToken=0;
 async function openAllCatalog(){
   document.getElementById('scAllCatOverlay').classList.add('open');
   document.getElementById('scAllCatSearch').value='';
@@ -3005,16 +3065,29 @@ async function openAllCatalog(){
   const t0=Date.now();
   if(_acHasFull&&allCatalogData.length){_acAllData=allCatalogData;renderAllCatalog();}
   else{document.getElementById('scAllCatBody').innerHTML=`<div class="sc-state"><span class="sc-spin sc-spin-md dark"></span><p>Loading all catalog…</p></div>`;scRenderAcSide(null);}
-  const{data:all,error}=await sb.from('catalog').select('*').order('product_name').limit(50000);
-  if(error){toast('Failed: '+error.message,'error');return;}
+  const tok=++_acLoadToken;
+  const open=()=>document.getElementById('scAllCatOverlay').classList.contains('open');
+  const hadCache=_acHasFull&&allCatalogData.length;
+  let all;
+  try{
+    all=await scStreamCatalog(q=>q,(rows,loaded,total,done)=>{
+      if(!open()||tok!==_acLoadToken)return;
+      scLoadPill('ac',loaded,total,done);
+      if(hadCache&&!done)return;                     // already showing the full cached list: swap in once, at the end
+      _acAllData=scMergeLocal(rows.slice(),t0);
+      renderAllCatalog();
+    },()=>tok!==_acLoadToken);
+  }catch(e){scLoadPill('ac',0,0,true);toast('Failed: '+(e.message||e),'error');return;}
+  if(tok!==_acLoadToken)return;
+  scLoadPill('ac',0,0,true);
   const fresh=scMergeLocal(all||[],t0);
   allCatalogData=fresh;_acHasFull=true;
-  if(!document.getElementById('scAllCatOverlay').classList.contains('open'))return;
+  if(!open())return;
   _acAllData=fresh;
   renderAllCatalog();
 }
 
-function closeAllCatalog(){
+function closeAllCatalog(){_acLoadToken++;scLoadPill('ac',0,0,true);
   document.getElementById('scAllCatOverlay').classList.remove('open');
   if(acBulkMode){acBulkMode=false;acSelectedIds.clear();document.getElementById('scAcBulkBar').style.display='none';}
   _acAllData=[];
