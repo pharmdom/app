@@ -362,6 +362,12 @@
 #rp2 .a2-eq{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;font-size:11px;color:var(--tx3);align-items:center}
 #rp2 .a2-eq span{background:var(--sf2);border:1px solid var(--bd2);border-radius:6px;padding:1px 6px;white-space:nowrap}
 #rp2 .a2-eq span b{color:var(--tx);font-weight:700}
+#rp2 .a2-eq span.dd{display:inline-flex;align-items:center;gap:3px;padding:1px 6px 1px 2px}
+#rp2 .a2-days{position:relative;display:inline-flex;align-items:center;cursor:pointer}
+#rp2 .a2-days select{appearance:none;-webkit-appearance:none;border:1px solid #c7d4fb;background:#eef3ff;color:var(--ac);font:inherit;font-size:11px;font-weight:800;border-radius:5px;padding:0 15px 0 6px;height:18px;line-height:16px;cursor:pointer;outline:none;font-variant-numeric:tabular-nums}
+#rp2 .a2-days select:hover{border-color:var(--ac)}
+#rp2 .a2-days select:focus-visible{box-shadow:0 0 0 2px #3b6ef833}
+#rp2 .a2-days svg{position:absolute;right:4px;width:9px;height:9px;color:var(--ac);pointer-events:none}
 #rp2 .a2-sec{padding:0 14px 12px}
 #rp2 .a2-h{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tx4);margin-bottom:6px}
 #rp2 .a2-h svg{width:12px;height:12px}
@@ -946,6 +952,7 @@
   /* ───────── state ───────── */
   const S = {
     cycle: null, rows: [], bySku: {}, notes: {}, pos: [], watch: [],
+    aDays: (() => { try { const v = +localStorage.getItem('rp2CoverDays'); return [15,25,30,60,90,180].includes(v) ? v : 25; } catch(e) { return 25; } })(),
     prices: {}, lastBuy: {}, suppliers: [],
     tab: 'review', filter: 'all', side: 'all', q: '',
     cur: null, preview: null, undo: [],
@@ -1183,6 +1190,11 @@
   }
   function urgencyOf(cur, daysLeft, order){ if (cur <= 0 || (daysLeft != null && daysLeft < 7)) return 'C'; if (order > 0) return 'R'; return 'O'; }
   const calcOrder = x => x.need_25 == null ? null : Math.max(0, (x.need_25||0) - (x.current_stock||0) - (x.incoming||0));
+  // Allocate: cover days can be switched (15–180); the stored 25-day figures are used as they are at 25
+  const COVER_OPTS = [15, 25, 30, 60, 90, 180];
+  const needFor = (x, D) => x.need_25 == null ? null : (D === COVER_DAYS || x.daily_rate == null) ? x.need_25 : Math.ceil(Number(x.daily_rate) * D - 1e-9);
+  const aOrder = x => { const n = needFor(x, S.aDays); return n == null ? null : Math.max(0, n - (x.current_stock||0) - (x.incoming||0)); };
+  const daysPick = () => `<label class="a2-days" title="Change how many days of stock to cover — updates every Allocate line"><select onchange="rp2.setADays(this.value)" onclick="event.stopPropagation()">${COVER_OPTS.map(d => `<option value="${d}"${d === S.aDays ? ' selected' : ''}>${d}</option>`).join('')}</select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></label>`;
 
   /* ───────── generate (save the cycle) ───────── */
   async function generate(){
@@ -1659,8 +1671,9 @@
   }
   function allocCard(x){
     const isWatchOnly = x.source === 'oos_watch', flags = x.flags || [];
-    const dl = x.days_left, oos = x.current_stock != null && x.current_stock <= 0, noData = x.current_stock == null, H = COVER_DAYS;
-    const dlCls = oos ? 'crit' : dl != null && dl < 7 ? 'crit' : dl != null && dl < COVER_DAYS ? 'warn' : '';
+    const D = S.aDays, need = needFor(x, D);
+    const dl = x.days_left, oos = x.current_stock != null && x.current_stock <= 0, noData = x.current_stock == null, H = D;
+    const dlCls = oos ? 'crit' : dl != null && dl < 7 ? 'crit' : dl != null && dl < D ? 'warn' : '';
     const C = 2 * Math.PI * 46, frac = oos ? 0 : dl == null ? (noData ? 0 : 1) : Math.max(0, Math.min(1, dl / H)), arcLen = frac > 0 ? Math.max(4, frac * C) : 0;
     const ringTxt = noData ? '<text x="56" y="61" text-anchor="middle" class="big none">—</text>'
       : oos ? '<text x="56" y="54" text-anchor="middle" class="big crit" style="font-size:16px">Out of</text><text x="56" y="71" text-anchor="middle" class="big crit" style="font-size:16px">stock</text>'
@@ -1668,7 +1681,7 @@
       : `<text x="56" y="59" text-anchor="middle" class="big ${dlCls}">${fmtN(dl, dl < 10 ? 1 : 0)}</text><text x="56" y="76" text-anchor="middle" class="cap">days left</text>`;
     const myPos = S.pos.filter(p => normEan(p.sku) === normEan(x.sku));
     const firstPo = myPos.filter(p => p.expected_date).sort((p, q) => new Date(p.expected_date) - new Date(q.expected_date))[0];
-    const o = calcOrder(x);
+    const o = aOrder(x);
     const lastPaid = (S.buys[normEan(x.sku)] || []).filter(b => b.cost_price != null).slice(-1)[0];
     const sups = supplierRows(x);
     const paid = (S.buys[normEan(x.sku)] || []).slice(-3).reverse();
@@ -1688,7 +1701,7 @@
         </svg>
         <div class="a2-need"><div class="l">How much to order</div>
           ${isWatchOnly ? '<div class="v zero">Check stock</div>' : o > 0 ? `<div class="v">${fmtN(o)}<small>units</small></div>` : '<div class="v zero">Enough stock</div>'}
-          ${isWatchOnly ? '' : `<div class="a2-eq"><span>25-day need <b>${fmtN(x.need_25)}</b></span>−<span>stock <b>${fmtN(x.current_stock)}</b></span>−<span>incoming <b>${fmtN(x.incoming || 0)}</b></span></div>`}
+          ${isWatchOnly ? '' : `<div class="a2-eq"><span class="dd">${daysPick()}-day need <b>${fmtN(need)}</b></span>−<span>stock <b>${fmtN(x.current_stock)}</b></span>−<span>incoming <b>${fmtN(x.incoming || 0)}</b></span></div>`}
         </div>
       </div>
       <div class="a2-sec"><div class="a2-h">${IC.pound}Paid before${paid.length ? '' : ''}</div>
@@ -1718,9 +1731,9 @@
         <div class="k">Days since purchase</div><div class="f">${fmtDs(x.purchase_date)} → ${fmtDs(S.cycle && S.cycle.run_at)}</div><div class="r">${fmtN(x.days)}</div>
         <div class="k">Sell-through rate</div><div class="f">${fmtN(x.units_sold)} ÷ ${fmtN(x.days)}</div><div class="r">${r2(x.daily_rate)}/day</div>
         <div class="k">Days of stock left</div><div class="f">${x.current_stock <= 0 ? 'out of stock' : x.daily_rate > 0 ? fmtN(x.current_stock) + ' ÷ ' + r2(x.daily_rate) : 'no sales — not calculable'}</div><div class="r">${x.current_stock <= 0 ? '0' : dl == null ? '∞' : fmtN(dl, 1)}</div>
-        <div class="k">25-day requirement</div><div class="f">⌈${r2(x.daily_rate)} × ${COVER_DAYS}⌉</div><div class="r">${fmtN(x.need_25)}</div>
+        <div class="k">${D}-day requirement</div><div class="f">⌈${r2(x.daily_rate)} × ${D}⌉</div><div class="r">${fmtN(need)}</div>
         <div class="k">Incoming (open POs)</div><div class="f">${x.incoming > 0 ? esc(x.po_suppliers || 'PO') : 'none'}</div><div class="r">${fmtN(x.incoming)}</div>
-        <div class="k tot">Order quantity</div><div class="f tot">max(0, ${fmtN(x.need_25)} − ${fmtN(x.current_stock)} − ${fmtN(x.incoming)})</div><div class="r tot">${fmtN(calcOrder(x))}</div>
+        <div class="k tot">Order quantity</div><div class="f tot">max(0, ${fmtN(need)} − ${fmtN(x.current_stock)} − ${fmtN(x.incoming)})</div><div class="r tot">${fmtN(aOrder(x))}</div>
       </div>
       ${flagsArr.includes('mismatch')
         ? `<div class="xcheck bad"><div class="xh">${IC.warn}Order Qty Allocated doesn't match units sold</div>
@@ -1857,10 +1870,10 @@
     $('rp2BkSku').textContent = x.sku;
     $('rp2BkThumb').innerHTML = thumb(x);
     closeTips();
-    const rec = calcOrder(x);
+    const rec = aOrder(x);
     const q = rec > 0 ? rec : (x.order_qty > 0 ? x.order_qty : '');
     $('rp2BkQty').value = q;
-    $('rp2BkQtyHint').textContent = x.source === 'oos_watch' ? 'Not in this week\'s reports — enter a quantity' : (x.order_qty > 0 ? 'Calculated order quantity' : 'Calculated order quantity is 0');
+    $('rp2BkQtyHint').textContent = x.source === 'oos_watch' ? 'Not in this week\'s reports — enter a quantity' : (rec > 0 ? `Calculated order quantity · ${S.aDays}-day cover` : `Calculated order quantity is 0 · ${S.aDays}-day cover`);
     // Always the line's own unit cost — picking a supplier never changes it
     const own = x.report_cost != null ? Number(x.report_cost) : (x.cost_price != null ? Number(x.cost_price) : null);
     S.bk.cost = own != null && !isNaN(own) ? own : null;
@@ -2229,6 +2242,7 @@
 
   /* ───────── public API (for inline handlers) ───────── */
   window.rp2 = {
+    setADays: v => { S.aDays = +v || COVER_DAYS; try { localStorage.setItem('rp2CoverDays', String(S.aDays)); } catch(e) {} renderAlloc(); toast(`Allocate now covers ${S.aDays} days`, 'ok'); },
     cardTab: k => { S.cardTab = k; document.querySelectorAll('#rp2Card .ctab').forEach(b => b.classList.toggle('on', b.dataset.k === k)); document.querySelectorAll('#rp2Card .cpane').forEach(b => b.classList.toggle('on', b.dataset.k === k)); },
     notesToggle: sku => { S.notesOpen = S.notesOpen || {}; S.notesOpen[sku] = !S.notesOpen[sku]; renderAll(); },
     aNav, aView: sku => { S.aPreview = sku || null; S.aTab = 'ov'; renderAlloc(); }, aMode: m => { S.aMode = m; S.aPreview = null; renderAlloc(); }, aTab: t => { S.aTab = t; renderAlloc(); }, quickBasket,
