@@ -528,12 +528,6 @@
     font-size: 11px; font-weight: 700;
   }
   img.cb-zoom{cursor:zoom-in}
-  #cbLightbox{position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.82);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:32px;backdrop-filter:blur(3px)}
-  #cbLightbox.on{display:flex}
-  #cbLightbox img{max-width:min(900px,100%);max-height:calc(100% - 60px);object-fit:contain;border-radius:12px;background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.5)}
-  #cbLightbox .cap{color:#e2e8f0;font-size:13px;font-weight:600;text-align:center;max-width:720px}
-  #cbLightbox .x{position:absolute;top:16px;right:20px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;line-height:1;cursor:pointer}
-  #cbLightbox .x:hover{background:rgba(255,255,255,.26)}
   .cb-avatar img {
     position: absolute; inset: 0; width: 100%; height: 100%;
     object-fit: contain; border-radius: 8px;
@@ -3174,19 +3168,27 @@ const CB_AVATAR_COLORS = ['#6366f1','#ef4444','#10b981','#f59e0b','#3b82f6','#8b
    const ini = (name||'?').split(' ').filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('');
    return `<div class="cb-supplier-avatar" style="background:${color};">${escH(ini)}</div>`;
  }
- // Full-size image viewer (click any product image)
+ // Full-size image viewer (click any product image). Built on demand with its own inline styles and removed
+// when closed, so nothing is left behind when the portal swaps the Basket for another page.
 window.cbOpenImg = function(url, cap) {
   if (!url) return;
-  let lb = document.getElementById('cbLightbox');
-  if (!lb) {
-    lb = document.createElement('div'); lb.id = 'cbLightbox';
-    lb.innerHTML = '<button class="x" aria-label="Close">&times;</button><img alt=""><div class="cap"></div>';
-    lb.addEventListener('click', e => { if (e.target.tagName !== 'IMG') lb.classList.remove('on'); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.classList.remove('on'); });
-    document.body.appendChild(lb);
-  }
-  lb.querySelector('img').src = url; lb.querySelector('.cap').textContent = cap || '';
-  lb.classList.add('on');
+  const old = document.getElementById('cbLightbox'); if (old) old.remove();
+  const lb = document.createElement('div'); lb.id = 'cbLightbox';
+  lb.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:32px;backdrop-filter:blur(3px)';
+  const x = document.createElement('button'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.textContent = '\u00d7';
+  x.style.cssText = 'position:absolute;top:16px;right:20px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;line-height:1;cursor:pointer';
+  const im = document.createElement('img'); im.alt = ''; im.src = url;
+  im.style.cssText = 'max-width:min(900px,100%);max-height:calc(100% - 60px);object-fit:contain;border-radius:12px;background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.5)';
+  const c = document.createElement('div'); c.textContent = cap || '';
+  c.style.cssText = 'color:#e2e8f0;font-size:13px;font-weight:600;text-align:center;max-width:720px';
+  lb.append(x, im, c);
+  const close = () => { lb.remove(); document.removeEventListener('keydown', onKey); clearInterval(watch); };
+  // if the Basket is swapped out while the viewer is open, close it too
+  const watch = setInterval(() => { if (!document.getElementById('cbBody')) close(); }, 500);
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  lb.addEventListener('click', e => { if (e.target !== im) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(lb);
 };
 function _avatar(imgUrl, name, cls) {
   const ini = (name||'?').split(' ').filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('');
