@@ -511,6 +511,8 @@ col.col-agent     { width: 110px; }
 
 /* ── Drawer ASIN horizontal row ── */
 .asin-card-full { grid-column: 1 / -1; }
+.asin-card-full > label .asin-total { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 11.5px; font-weight: 500; color: #64748b; background: #eef2ff; border: 1px solid #e0e7ff; padding: 2px 9px; border-radius: 999px; }
+.asin-card-full > label .asin-total b { color: #3730a3; font-weight: 700; margin-left: 2px; }
 .asin-header-row {
   display: grid; grid-template-columns: 1fr 70px 100px 90px 28px;
   gap: 8px; padding: 4px 0 6px; border-bottom: 1px solid #e2e8f0; margin-bottom: 4px;
@@ -1271,7 +1273,7 @@ function renderDrawer(row) {
       `<div class="info-grid">
         ${asinCard(id, row)}
         ${staticCard('Agent', row.agent)}
-        <div class="info-card"><label>Unit Quantity (Recommended) <span class="qty-info-icon" onclick="showQtyBreakdown('${escAttr(id)}')" title="How was this calculated?">ℹ</span></label><span id="static_unit_quantity_${escAttr(id)}">${row.unit_quantity || '—'}</span></div>
+        <div class="info-card"><label>Unit Quantity (Recommended)</label><input type="number" class="edit-input" id="unitQtyInput_${escAttr(id)}" min="0" step="1" value="${row.unit_quantity ?? ''}" placeholder="e.g. 120" onblur="saveUnitQty('${escAttr(id)}',this)" onkeydown="if(event.key==='Enter')this.blur()"></div>
         ${editCard(id,'keepa',row.keepa||'','text','SAS Combined Sales')}
       </div>`)
     + section('Supplier Details',
@@ -1528,14 +1530,15 @@ function asinCard(id, row) {
         <button type="button" data-size="small" class="${parcelVal === 'Small' ? 'active' : ''}" onclick="setParcel('${escAttr(id)}',${i},'Small')">Small</button>
         <button type="button" data-size="standard" class="${parcelVal === 'Standard' ? 'active' : ''}" onclick="setParcel('${escAttr(id)}',${i},'Standard')">Std</button>
      </div>
-      <input type="number" class="edit-input salesvol-input" min="0" value="${escAttr(salesVal)}" placeholder="0" onblur="saveAsinFields('${escAttr(id)}')">
+      <input type="number" class="edit-input salesvol-input" min="0" value="${escAttr(salesVal)}" placeholder="0" oninput="paintAsinTotal('${escAttr(id)}')" onblur="saveAsinFields('${escAttr(id)}')">
       <button class="btn-icon danger" onclick="removeAsinRow('${escAttr(id)}',${i})" title="Remove ASIN"${asins.length <= 1 ? ' style="opacity:.3;pointer-events:none"' : ''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>`;
   }).join('');
 
-  return `<div class="info-card asin-card-full" id="asinCard_${escAttr(id)}"><label>ASIN(s)</label>
+  const totalVol = Math.round(salesVols.reduce((t, v) => t + (parseFloat(v) || 0), 0));
+  return `<div class="info-card asin-card-full" id="asinCard_${escAttr(id)}"><label>ASIN(s)<span class="asin-total" id="asinTotal_${escAttr(id)}" title="Total of every ASIN's sales volume">Total sales vol. <b>${totalVol.toLocaleString('en-GB')}</b></span></label>
     ${header}
     <div class="asin-list" id="asinList_${escAttr(id)}">${rows}</div>
     <button class="asin-add-btn" onclick="addAsinRow('${escAttr(id)}')">
@@ -1982,6 +1985,17 @@ async function saveField(opportunityId, field, value) {
   renderTable();
   updateStats();
 }
+// Unit Quantity (Recommended) is typed in (whole units). It moves to the Basket as Qty approved when the line is approved;
+// after that the two are separate — editing either one never changes the other.
+async function saveUnitQty(id, el) {
+  const row = allData.find(r => r.opportunity_id === id);
+  const v = el.value.trim() === '' ? '' : String(Math.max(0, Math.round(parseFloat(el.value) || 0)));
+  if (v !== '' ) el.value = v;
+  const cur = row && row.unit_quantity != null ? String(row.unit_quantity) : '';
+  if (v === cur) return;
+  await saveFieldAndRefresh(id, 'unit_quantity', v);
+}
+window.saveUnitQty = saveUnitQty;
 async function saveFieldAndRefresh(opportunityId, field, value) {
   const toastId = showToast('Saving…', 'loading', 0);
   const update = { [field]: value === '' ? null : parseFloat(value), last_updated: new Date().toISOString() };
@@ -2093,10 +2107,6 @@ function saveAsinFields(id) {
       sales_volume: vols.join(', ')
     };
     const currentRow = allData.find(r => r.opportunity_id === id);
-    // Unit Quantity (Recommended) = total of all ASINs' sales volumes, recalculated whenever sales volume changes
-    if (!currentRow || updates.sales_volume !== (currentRow.sales_volume || '')) {
-      updates.unit_quantity = calcRecommendedQty(id, asins, vols);
-    }
 
    
 _suppressRealtimeDrawer = true;
@@ -2107,13 +2117,18 @@ setTimeout(() => { _suppressRealtimeDrawer = false; }, 2000);
    if (currentRow) {
       Object.assign(currentRow, updates);
     }
-    const uqEl = document.getElementById(`static_unit_quantity_${id}`);
-    if (uqEl) {
-      uqEl.textContent = currentRow?.unit_quantity ?? '—';
-    }
+    paintAsinTotal(id);
   }, 400);
 }
 
+// Total sales volume shown on the ASIN(s) line (read from the boxes, so it follows typing)
+function paintAsinTotal(id) {
+  const el = document.getElementById(`asinTotal_${id}`); if (!el) return;
+  const list = document.getElementById(`asinList_${id}`);
+  const t = list ? [...list.querySelectorAll('.salesvol-input')].reduce((s, i) => s + (parseFloat(i.value) || 0), 0) : 0;
+  el.innerHTML = `Total sales vol. <b>${Math.round(t).toLocaleString('en-GB')}</b>`;
+}
+window.paintAsinTotal = paintAsinTotal;
 function calcRecommendedQty(id, asins, vols) {
   // Plain total of every ASIN's sales volume
   return Math.round(asins.reduce((s, asin, i) => s + (parseFloat(vols[i]) || 0), 0));
@@ -2315,6 +2330,7 @@ function buildAddForm() {
         <div class="form-group"><label>Agent</label><input class="form-control" id="f_agent" type="text" value="${escAttr(getCurrentAgentName())}" readonly style="background:#f8fafc;color:#0f172a;cursor:not-allowed;"></div>
         <div class="form-group"><label>Fulfillment</label><select class="form-control" id="f_primaryFulfillment"><option value="">Select…</option><option>FBM</option><option>FBA</option><option>Both</option></select></div>
         <div class="form-group"><label>SAS Combined Sales</label><input class="form-control" id="f_keepa" type="text" placeholder="e.g. 120"></div>
+        <div class="form-group"><label>Unit Quantity (Recommended)</label><input class="form-control" id="f_unitQty" type="number" min="0" step="1" placeholder="e.g. 120"></div>
         <div class="form-group full"><label> </label>
   <div style="display:flex;gap:8px;margin-bottom:4px;padding-right:32px"><span style="flex:1;font-size:11px;font-weight:600;color:#64748b">Asin (s)</span><span style="width:104px;flex-shrink:0;font-size:11px;font-weight:600;color:#64748b;text-align:left">Sales Volume</span><span style="width:80px;flex-shrink:0;font-size:11px;font-weight:600;color:#64748b;text-align:left">Pack of</span></div>
   <div class="modal-asin-list" id="modal_asinList">
@@ -2542,8 +2558,8 @@ const opportunityId = 'SRC-' + String(lastNum + 1).padStart(6, '0');
     })(),
     cost_of_sale:         parseFloat(document.getElementById('f_costOfSale').value) || 0,
     net_profit:           parseFloat(document.getElementById('f_netProfit').value) || 0,
-    // Unit Quantity (Recommended) = total of all ASINs' sales volumes (same rule as the detail panel)
-    unit_quantity:        Math.round(getModalSalesVols().split(',').reduce((t, v) => t + (parseFloat(v) || 0), 0)),
+    // Unit Quantity (Recommended): typed in (no longer the total of the sales volumes)
+    unit_quantity:        (v => v === '' ? null : Math.max(0, Math.round(parseFloat(v) || 0)))((document.getElementById('f_unitQty')?.value || '').trim()),
     keepa:                document.getElementById('f_keepa').value,
     primary_fulfillment:  document.getElementById('f_primaryFulfillment').value,
     supplier_cheapest:    supplierCheapestRaw === 'Yes' ? true : supplierCheapestRaw === 'No' ? false : null,
@@ -3385,7 +3401,7 @@ setTimeout(() => {
 }  
 function _saveFormValues() {
   const ids = [
-    'f_productName','f_agent','f_primaryFulfillment','f_keepa',
+    'f_productName','f_agent','f_primaryFulfillment','f_keepa','f_unitQty',
     'f_supplierName','f_code','f_supplierStock','f_supplierCheapest',
     'f_costOfUnit','f_costOfSale','f_netProfit',
     'f_packing','f_seasonality','f_competition','f_notes'

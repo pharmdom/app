@@ -1236,7 +1236,7 @@ function monthLabel(d) {
     let total = 0;
     try {
       const { data: nlData } = await sb.from('sourcing')
-        .select('cost_of_unit,unit_quantity,qty_purchased,purchased_at')
+        .select('cost_of_unit,unit_quantity:qty_approved,qty_purchased,purchased_at')
         .eq('purchased', true).gte('purchased_at', start).lt('purchased_at', end);
       (nlData||[]).forEach(p=>{
         const qty = parseFloat(p.qty_purchased) || parseFloat(p.unit_quantity) || 0;
@@ -1343,7 +1343,7 @@ window.openCbBudgetModal = function(weekStartOverride) {
     let nlRows=[], replRows=[];
     try {
             const { data } = await sb.from('sourcing')
-        .select('opportunity_id,product_name,supplier_name,cost_of_unit,unit_quantity,qty_purchased,purchased_at,order_submitted')
+        .select('opportunity_id,product_name,supplier_name,cost_of_unit,unit_quantity:qty_approved,qty_purchased,purchased_at,order_submitted')
         .eq('purchased', true).gte('purchased_at', start).lt('purchased_at', end);
       nlRows = data||[];
     } catch(e) { console.warn('CB insights nl:', e); }
@@ -1755,8 +1755,8 @@ function _debounce(fn, wait) {
   async function _cbFetchNLPage(pageIndex) {
     const from = pageIndex*CB_PAGE_SIZE, to = from+CB_PAGE_SIZE-1;
                const cols = _cbTab==='purchased'
-      ? 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity,qty_purchased,case_price,order_cases,approved,purchased,created_at,purchased_at,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)'
-      : 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity,case_price,order_cases,approved,purchased,created_at,basket_added_at,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)';
+      ? 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,qty_purchased,case_price,order_cases,approved,purchased,created_at,purchased_at,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)'
+      : 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,case_price,order_cases,approved,purchased,created_at,basket_added_at,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)';
    let query = _cbApplySourcingFilters(sb.from('sourcing').select(cols));
     const orderField = _cbTab==='purchased' ? 'purchased_at' : 'basket_added_at';
     query = query.order(orderField, { ascending:false, nullsFirst:false }).range(from, to);
@@ -1847,7 +1847,7 @@ async function _cbFetchTabCounts(){
     let nlRows=[], replRows=[];
     if (wantNL) {
       try {
-        const { data } = await _cbApplySourcingFilters(sb.from('sourcing').select('supplier_name,unit_quantity,cost_of_unit,order_submitted,sourcing_approvals(status)'));
+        const { data } = await _cbApplySourcingFilters(sb.from('sourcing').select('supplier_name,unit_quantity:qty_approved,cost_of_unit,order_submitted,sourcing_approvals(status)'));
         nlRows = (data||[]).filter(p=>!(p.sourcing_approvals||[]).some(a=>a.status==='rejected'));
       } catch(e) { console.warn('CB totals nl:', e); }
     }
@@ -2046,7 +2046,7 @@ function _cbPriceTrend(histArr, currentCost, fallbackOriginal){
     let nl=[], repl=[];
     try {
          const { data } = await sb.from('sourcing')
-        .select('opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity,qty_purchased,case_price,order_cases,approved,purchased,created_at,purchased_at,sourcing_approvals(status)')
+        .select('opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,qty_purchased,case_price,order_cases,approved,purchased,created_at,purchased_at,sourcing_approvals(status)')
         .eq('approved',true).eq('purchased',true)
         .order('purchased_at', { ascending:false, nullsFirst:false });
       nl = (data||[]).filter(p=>!(p.sourcing_approvals||[]).some(a=>a.status==='rejected'));
@@ -2721,8 +2721,6 @@ window.cbValidateNLQtyInput = function() {
       const cur = (_drawerItem && _drawerItem.data) || {};
       const updates = { pack_of: packs.join(', '), parcel_size: parcels.join(', '), sales_volume: vols.join(', ') };
       if (updates.pack_of===(cur.pack_of||'') && updates.parcel_size===(cur.parcel_size||'') && updates.sales_volume===(cur.sales_volume||'')) return;
-      // Unit Quantity (Recommended) = total of all ASINs' sales volumes, recalculated whenever sales volume changes
-      if (updates.sales_volume!==(cur.sales_volume||'')) updates.unit_quantity = Math.round(vols.reduce((s,v)=>s+(parseFloat(v)||0),0));
       _cbSaveSrcDetails(id, updates);
     }, 300);
   };
@@ -2737,7 +2735,7 @@ window.cbValidateNLQtyInput = function() {
 window.cbUpdateNLQty = async function(id, val) {
     const qty = val===''?null:parseFloat(val);
     try {
-      await sb.from('sourcing').update({ unit_quantity:qty, last_updated:new Date().toISOString() }).eq('opportunity_id',id);
+      await sb.from('sourcing').update({ qty_approved:qty, last_updated:new Date().toISOString() }).eq('opportunity_id',id);   // Qty approved is the Basket's own: Sourcing's Unit Quantity (Recommended) is untouched
       if (_drawerItem) { _drawerItem.data.unit_quantity=qty; _renderCbDrawer(); }
       _cbToast('Qty updated','success');
       window.renderCentralBasket(true);
@@ -2991,7 +2989,7 @@ if (_drawerItem) { _drawerItem.data.order_qty=qty; _renderCbDrawer(); }
   };
 
   /* ── NEW LINE: recognise an EAN already in Sourcing / Replenishments ── */
-  const CB_NL_COLS = 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity,qty_purchased,case_price,order_cases,approved,purchased,inquire,created_at,purchased_at,basket_added_at,last_updated,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)';
+  const CB_NL_COLS = 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,qty_purchased,case_price,order_cases,approved,purchased,inquire,created_at,purchased_at,basket_added_at,last_updated,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)';
   let _cbNLMatch = null, _cbNLReplMatch = null;
   let _cbNLLookupTimer = null, _cbNLLookupSeq = 0;
 
@@ -3851,7 +3849,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
   }
 
   /* ── DATA ── */
-  const DL_NL_COLS   = 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity,case_price,order_cases,created_at,basket_added_at,last_updated,order_submitted,sourcing_approvals(status)';
+  const DL_NL_COLS   = 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,case_price,order_cases,created_at,basket_added_at,last_updated,order_submitted,sourcing_approvals(status)';
   const DL_REPL_COLS = 'sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,supplier_name,basket_added_at,actioned_at,order_submitted';
   const dlNotRejected = p => !(p.sourcing_approvals||[]).some(a => a.status === 'rejected');
 
@@ -4784,7 +4782,7 @@ ${sections}
       _cbPoSel.forEach(v => { if (v.kind==='nl') nlIds.push(v.item.opportunity_id); else skus.push(v.item.sku); });
       const fresh = {};
       for (let i = 0; i < nlIds.length; i += 100) {
-        const { data, error } = await sb.from('sourcing').select('opportunity_id,product_name,code,unit_quantity,cost_of_unit,supplier_name,purchased').in('opportunity_id', nlIds.slice(i, i+100));
+        const { data, error } = await sb.from('sourcing').select('opportunity_id,product_name,code,unit_quantity:qty_approved,cost_of_unit,supplier_name,purchased').in('opportunity_id', nlIds.slice(i, i+100));
         if (error) throw error; (data||[]).forEach(r => fresh['nl::' + r.opportunity_id] = r);
       }
       for (let i = 0; i < skus.length; i += 100) {
