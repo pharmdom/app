@@ -2410,9 +2410,19 @@ ${isPurchased?`<div class="cb-info-card">
     }
     let matches = [];
     try {
-      const { data } = await sb.from('catalog').select('ean,product_name,cost,old_cost,supplier_name').in('ean', eanVariants(ean));
+      const { data } = await sb.from('catalog').select('ean,product_name,cost,old_cost,supplier_name,supplier_id').in('ean', eanVariants(ean));
       matches = data || [];
     } catch(e) { matches = []; }
+    // each supplier's Discount % (from the Suppliers page)
+    const discBy = {};
+    try {
+      const ids = [...new Set(matches.map(m => m.supplier_id).filter(Boolean))];
+      if (ids.length) {
+        const { data } = await sb.from('suppliers').select('supplier_id,name,discount_pct').in('supplier_id', ids);
+        (data || []).forEach(x => { discBy['id:' + x.supplier_id] = x.discount_pct; discBy['nm:' + (x.name || '').trim().toLowerCase()] = x.discount_pct; });
+      }
+    } catch(e) {}
+    const discOf = m => { const v = m.supplier_id && ('id:' + m.supplier_id) in discBy ? discBy['id:' + m.supplier_id] : discBy['nm:' + (m.supplier_name || '').trim().toLowerCase()]; return v == null || v === '' ? null : Number(v); };
 
     if (!matches.length) {
       document.getElementById('cbDrawerBody').innerHTML = `
@@ -2433,7 +2443,8 @@ ${isPurchased?`<div class="cb-info-card">
               <th>Supplier</th>
               <th>Product Name</th>
               <th>Cost</th>
-              <th>Previous Cost</th>
+              <th>Prev. Cost</th>
+              <th>Discount</th>
             </tr></thead>
             <tbody>
               ${matches.map(m=>{
@@ -2443,6 +2454,7 @@ ${isPurchased?`<div class="cb-info-card">
                   <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escH(cbNiceName(m.product_name||''))}">${escH(cbNiceName(m.product_name||'—'))}</td>
                   <td style="font-weight:700;color:${isBest?'#15803d':'#0f172a'};">${!isNaN(cost)?fmtGBP(cost):'—'}</td>
                   <td style="color:#94a3b8;">${m.old_cost?fmtGBP(m.old_cost):'—'}</td>
+                  <td style="${discOf(m)>0?'font-weight:700;color:#1d4ed8;':'color:#94a3b8;'}">${discOf(m)!=null?discOf(m).toLocaleString('en-GB',{maximumFractionDigits:2})+'%':'—'}</td>
                 </tr>`;
               }).join('')}
             </tbody>
