@@ -413,6 +413,8 @@
 #rp2 .a2-sup .go svg{width:12px;height:12px}
 #rp2 .a2-sup.best{border-color:#a7f3d0;background:#f0fdf4}
 #rp2 .a2-sup.best .c{color:#047857}
+#rp2 .disc{font-size:10px;font-weight:700;color:#1d4ed8;background:#eff6ff;border:1px solid #dbeafe;border-radius:5px;padding:0 5px;flex-shrink:0;white-space:nowrap;line-height:16px}
+#rp2 .disc.z{color:var(--tx4);background:transparent;border-color:var(--bd)}
 #rp2 .a2-best{font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#047857;background:#d1fae5;border-radius:5px;padding:1px 6px;flex-shrink:0}
 #rp2 .a2-acts{display:grid;grid-template-columns:1.6fr 1fr auto;gap:6px;padding:10px 12px;background:var(--sf2);border-top:1px solid var(--bd);border-radius:0 0 18px 18px}
 #rp2 .a2-acts .btn{justify-content:center;font-size:12.5px;padding:8px 10px;min-width:0}
@@ -1427,9 +1429,20 @@
   }
   async function loadSuppliers(){
     if (S.suppliers.length) return S.suppliers;
-    try { const { data } = await sb.from('suppliers').select('name').order('name'); S.suppliers = [...new Set((data||[]).map(s => s.name).filter(Boolean))]; } catch(e) {}
+    try { const { data } = await sb.from('suppliers').select('name,discount_pct').order('name'); S.suppliers = [...new Set((data||[]).map(s => s.name).filter(Boolean))]; setDiscounts(data); } catch(e) {}
     return S.suppliers;
   }
+  // Each supplier's Discount % (Suppliers page), shown beside its prices
+  function setDiscounts(rows){ S.disc = {}; (rows||[]).forEach(r => { if (r && r.name && r.discount_pct != null && r.discount_pct !== '') S.disc[r.name.trim().toLowerCase()] = Number(r.discount_pct); }); S.discReady = true; }
+  async function loadDiscounts(){
+    if (S.discReady || S.discLoading) return;
+    S.discLoading = true;
+    try { const { data } = await sb.from('suppliers').select('name,discount_pct'); setDiscounts(data); } catch(e) { S.discReady = true; }
+    S.discLoading = false;
+    if (S.tab === 'alloc') renderAlloc();
+  }
+  function discOf(name){ const v = S.disc && S.disc[String(name||'').trim().toLowerCase()]; return v == null || isNaN(v) ? null : v; }
+  function discTag(name){ const v = discOf(name); return v == null ? '' : `<span class="disc${v > 0 ? '' : ' z'}" title="Supplier discount">${v.toLocaleString('en-GB',{maximumFractionDigits:2})}% disc.</span>`; }
 
   /* ───────── queue ───────── */
   const daysKey = x => x.current_stock != null && x.current_stock <= 0 ? -1 : (x.days_left == null ? 1e9 : x.days_left);
@@ -1674,6 +1687,7 @@
     return Object.values(best).sort((a, b) => a.cost - b.cost);
   }
   function renderAlloc(){
+    if (!S.discReady) loadDiscounts();
     const q = aQueue(), auto = aAuto();
     const inAll = aInBasket(), isAutoL = x => (x.flags || []).includes('auto_nosup');
     $('rp2AllocSeg').innerHTML = `<button class="${S.aMode === '2b' ? 'on' : ''}" onclick="rp2.aMode('2b')">2b · Allocate <b>${inAll.filter(x => !isAutoL(x)).length}</b></button><button class="${S.aMode === '2a' ? 'on' : ''}" onclick="rp2.aMode('2a')">2a · Auto-added <b>${inAll.filter(isAutoL).length}</b></button>`;
@@ -1766,7 +1780,7 @@
       </div>
       <div class="a2-sec"><div class="a2-h">${IC.truck}Catalog/offers prices<small>${sups.length ? 'cheapest first · ' + (lastPaid ? 'vs last paid' : x.report_cost != null ? 'vs report cost' : '') : ''}</small></div>
         ${sups.length ? `<div class="a2-sups">${sups.map((e, i) => `<div class="a2-sup${i === 0 ? ' best' : ''}" onclick="rp2.basket('${jsq(x.sku)}','${jsq(e.name)}',${e.cost})" title="Add to the Basket with ${esc(e.name)}">
-            <span class="n">${esc(e.name)}${i === 0 ? '<span class="a2-best">Cheapest</span>' : ''}<span class="src">${e.src}</span></span>${vs(e.cost)}<span class="c">${fmtGBP(e.cost)}</span><span class="go">${IC.plus}</span></div>`).join('')}</div>`
+            <span class="n">${esc(e.name)}${i === 0 ? '<span class="a2-best">Cheapest</span>' : ''}<span class="src">${e.src}</span>${discTag(e.name)}</span>${vs(e.cost)}<span class="c">${fmtGBP(e.cost)}</span><span class="go">${IC.plus}</span></div>`).join('')}</div>`
           : '<div class="a2-none">No catalog or offer prices for this EAN.</div>'}
       </div>
       <div style="padding-top:2px">${notesBlock(x, 'rp2ANoteIn')}</div>`;
@@ -1951,7 +1965,7 @@
     const sug = Object.entries(best).sort((a, b) => a[1] - b[1]).filter(([n]) => !q || n.toLowerCase().includes(q));
     const lb = S.lastBuy[normEan(x.sku)];
     const all = S.suppliers.filter(n => !(n in best) && (!q || n.toLowerCase().includes(q)));
-    const opt = (name, right, cls) => `<div class="sup${S.bk.sel === name ? ' sel' : ''}${cls ? ' ' + cls : ''}" onclick="rp2.bkPick('${jsq(name)}')"><span class="dot"></span><span>${esc(name)}</span>${right || ''}</div>`;
+    const opt = (name, right, cls) => `<div class="sup${S.bk.sel === name ? ' sel' : ''}${cls ? ' ' + cls : ''}" onclick="rp2.bkPick('${jsq(name)}')"><span class="dot"></span><span>${esc(name)}</span>${name !== 'Inquiry' ? discTag(name) : ''}${right || ''}</div>`;
     let html = '';
     if (sug.length) html += `<div class="sup-grp">Has a price for this EAN</div>` + sug.map(([n, c]) => opt(n, `<span class="pr">${fmtGBP(c)}</span>`)).join('');
     if (!q || 'inquiry'.includes(q)) html += `<div class="sup-grp">Not sure yet</div>` + opt('Inquiry', '<span class="tg">supplier not listed</span>', 'inq');
