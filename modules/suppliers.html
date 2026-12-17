@@ -615,6 +615,9 @@ td.sc-moq-td.zero{color:var(--text4,#94a3b8)}
 /* SOURCING FORM (shared with offers page) */
 .src-group{display:flex;flex-direction:column;gap:4px;}
 .src-lbl{font-size:10.5px;font-weight:600;color:#64748b;text-transform:uppercase;letter-spacing:.5px;}
+.src-lbl-row{display:flex;align-items:center;gap:6px;}
+.src-asin-total{margin-left:auto;text-transform:none;letter-spacing:0;font-size:11.5px;font-weight:500;color:#64748b;background:#eef2ff;border:1px solid #e0e7ff;padding:2px 9px;border-radius:999px;}
+.src-asin-total b{color:#3730a3;font-weight:700;margin-left:2px;}
 .src-inp{padding:8px 10px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:var(--font);color:#0f172a;background:#fff;outline:none;transition:border-color .15px;width:100%;}
 .src-inp:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.08);}
 .src-form-section{margin-bottom:16px;}
@@ -2772,9 +2775,10 @@ async function openCatalogSourcingModal(row){
         <div class="src-group"><label class="src-lbl">Agent</label><div class="src-prefill">${esc(agentName||'—')}</div><input type="hidden" id="catsrc_agent" value="${esc(agentName||'')}"></div>
         <div class="src-group"><label class="src-lbl">Fulfillment *</label><select class="src-inp" id="catsrc_fulfillment"><option value="">Select…</option><option>FBM</option><option>FBA</option></select></div>
         <div class="src-group"><label class="src-lbl">SAS Combined Sales *</label><input class="src-inp" id="catsrc_keepa" placeholder="e.g. 120"></div>
-        <div class="src-group src-full"><label class="src-lbl">ASIN(s)</label>
+        <div class="src-group"><label class="src-lbl">Unit Quantity (Recommended)</label><input class="src-inp" id="catsrc_unitQty" type="number" min="0" step="1" placeholder="e.g. 120"></div>
+        <div class="src-group src-full"><label class="src-lbl src-lbl-row">ASIN(s)<span class="src-asin-total" id="catsrc_asinTotal" title="Total of every ASIN's sales volume">Total sales vol. <b>0</b></span></label>
           <div style="display:grid;grid-template-columns:1fr 96px 72px 28px;gap:6px;margin-bottom:5px;"><span style="font-size:10.5px;font-weight:600;color:#94a3b8;">ASIN</span><span style="font-size:10.5px;font-weight:600;color:#94a3b8;">Sales volume</span><span style="font-size:10.5px;font-weight:600;color:#94a3b8;">Pack of</span><span></span></div>
-          <div style="display:flex;flex-direction:column;gap:6px" id="catsrc_asinList">${catSrcAsinRowHtml(true)}</div>
+          <div style="display:flex;flex-direction:column;gap:6px" id="catsrc_asinList" oninput="paintCatSrcAsinTotal()">${catSrcAsinRowHtml(true)}</div>
           <button type="button" onclick="addCatSrcAsin()" style="display:flex;align-items:center;justify-content:center;gap:5px;width:100%;padding:7px 10px;border:1.5px dashed #c4d3f9;border-radius:8px;background:#eef2fd;color:#1847d4;font-size:12px;font-weight:600;font-family:var(--font);cursor:pointer;margin-top:6px">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Add ASIN
           </button>
@@ -2847,6 +2851,13 @@ function closeCatalogSourcingModal(){
 function catSrcAsinRowHtml(single){
   return `<div class="catsrc-asin-row" style="display:grid;grid-template-columns:1fr 96px 72px 28px;gap:6px;align-items:center;"><input class="src-inp catsrc-asin-input" type="text" placeholder="e.g. B08XYZ123"><input class="src-inp catsrc-salesvol-input" type="number" min="0" step="1" placeholder="0" title="Sales volume"><input class="src-inp catsrc-packof-input" type="number" min="1" step="1" placeholder="1" title="Pack of"><button type="button" onclick="removeCatSrcAsin(this)" title="Remove ASIN" style="width:28px;height:28px;border-radius:7px;border:1.5px solid #e2e8f0;background:#fff;color:#64748b;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;${single?'opacity:.3;pointer-events:none':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>`;
 }
+// Total sales volume pill on the ASIN(s) line (follows typing; separate from Unit Quantity)
+function paintCatSrcAsinTotal(){
+  const el=document.getElementById('catsrc_asinTotal'),list=document.getElementById('catsrc_asinList');if(!el||!list)return;
+  const t=[...list.querySelectorAll('.catsrc-salesvol-input')].reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+  el.innerHTML=`Total sales vol. <b>${Math.round(t).toLocaleString('en-GB')}</b>`;
+}
+window.paintCatSrcAsinTotal=paintCatSrcAsinTotal;
 function getCatSrcSalesVols(){
   // same as the Sourcing form: one value per ASIN row (blank kept), comma-separated
   const list=document.getElementById('catsrc_asinList');
@@ -2881,6 +2892,7 @@ function removeCatSrcAsin(btn){
   const list=document.getElementById('catsrc_asinList');
   if(!list||list.children.length<=1)return;
   btn.closest('.catsrc-asin-row').remove();
+  paintCatSrcAsinTotal();
   updateCatSrcAsinBtns();
 }
 function updateCatSrcAsinBtns(){
@@ -2940,7 +2952,7 @@ const insertData={
       cost_of_sale:parseFloat(document.getElementById('catsrc_costOfSale').value)||0,
       net_profit:parseFloat(document.getElementById('catsrc_netProfit').value)||0,
       sales_volume:getCatSrcSalesVols(),
-    unit_quantity:Math.round(getCatSrcSalesVols().split(',').reduce((t,v)=>t+(parseFloat(v)||0),0)),   // recommended units = total sales volume (as on Sourcing)
+    unit_quantity:(v=>v===''?null:Math.max(0,Math.round(parseFloat(v)||0)))((document.getElementById('catsrc_unitQty')?.value||'').trim()),   // typed in; the sales volumes only add up to the Total sales vol. pill
       vat_rate:document.getElementById('catsrc_vatRate').value,
       keepa:document.getElementById('catsrc_keepa').value,
       primary_fulfillment:document.getElementById('catsrc_fulfillment').value,
