@@ -314,8 +314,13 @@
       routeIfSignedIn(session);
     })();
 
+// A link into the portal (e.g. from the daily report email) is kept through sign-in, including Google's
+const _LOGIN_NEXT_OK = n => typeof n === 'string' && /^portal\/index\.html(\?[A-Za-z0-9_=&%.-]*)?$/.test(n);
+(() => { try { const n = new URLSearchParams(window.location.search).get('next'); if (_LOGIN_NEXT_OK(n)) sessionStorage.setItem('loginNext', n); } catch (e) {} })();
 function routeByRole(role) {
-  window.location.href = 'portal/index.html';
+  let next = null;
+  try { next = sessionStorage.getItem('loginNext'); sessionStorage.removeItem('loginNext'); } catch (e) {}
+  window.location.href = _LOGIN_NEXT_OK(next) ? next : 'portal/index.html';
 }
 
     
