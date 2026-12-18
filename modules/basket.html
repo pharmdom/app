@@ -153,7 +153,9 @@
   .cbi-track-lbl .end { left: auto; right: 0; }
   .cbi-track-lbl .pace { transform: translateX(-50%); color: #0f172a; font-weight: 600; }
   .cbi-sec { margin-top: 26px; padding-top: 24px; border-top: 1px solid #eef2f6; }
-  .cbi-h { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; min-height: 22px; }
+  .cbi-h { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; min-height: 22px; position: relative; }
+  .cbi-h .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .cbi-h .mid .cbi-legend { margin: 0; flex-wrap: nowrap; white-space: nowrap; }
   .cbi-h h4 { margin: 0; font-size: 13.5px; font-weight: 800; }
   .cbi-h .rt { margin-left: auto; font-size: 11.5px; color: #64748b; display: inline-flex; align-items: center; gap: 8px; }
   .cbi-tbl { border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
@@ -185,7 +187,7 @@
   .cbi-legend span { display: flex; align-items: center; gap: 6px; }
   .cbi-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
   .cbi-legend i.ring { border: 2px solid #2563eb; box-sizing: border-box; }
-  .cbi-sups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 28px; }
+  .cbi-sups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; gap: 4px 28px; }
   .cbi-sup { display: grid; grid-template-columns: 96px minmax(0, 1fr) 64px 34px 56px; gap: 10px; align-items: center; font-size: 12.5px; padding: 5px 0; }
   .cbi-sup b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cbi-split { display: grid; grid-template-columns: 124px minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: stretch; } .cbi-split .cbi-donut { align-self: center; }
@@ -204,6 +206,7 @@
   .cbi-sups .cbi-dl { justify-content: flex-end; } .cbi-sups .cbi-dl em { display: none; }
   @media (prefers-reduced-motion: reduce) { .cbi-donut circle { transition: none; } }
   .cbi-empty { padding: 22px; text-align: center; color: #94a3b8; font-size: 12.5px; border: 1px dashed #e2e8f0; border-radius: 12px; }
+  @media (max-width: 900px) { .cbi-h .mid { position: static; transform: none; order: 9; width: 100%; } .cbi-h .mid .cbi-legend { flex-wrap: wrap; } }
   @media (max-width: 760px) { .cbi-split { grid-template-columns: 1fr; } .cbi-donut { margin: 0 auto; } .cbi-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cbi-sups { grid-template-columns: 1fr; } .cbi-weeks .cbi-tr { grid-template-columns: 1fr 70px 70px 70px; } .cbi-weeks .cbi-tr > :nth-child(5), .cbi-weeks .cbi-tr > :nth-child(6) { display: none; } }
   .cb-toolbar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .cb-chip {
@@ -1617,7 +1620,7 @@ function monthLabel(d) {
   const _first = s => s ? s.trim().split(/\s+/)[0] : 'No supplier';
   const _infoIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>';
   // Section title with an (i) that shows its explanation only when clicked
-  const _insH = (title, info, right) => `<div class="cbi-h"><h4>${title}</h4>${info ? `<span class="cbi-iw"><button type="button" class="cbi-i" aria-label="About ${escA(title)}" aria-expanded="false" onclick="window.cbInsInfo(this,event)">${_infoIco}</button><span class="cbi-info" role="tooltip">${info}</span></span>` : ''}${right ? `<span class="rt">${right}</span>` : ''}</div>`;
+  const _insH = (title, info, right, mid) => `<div class="cbi-h"><h4>${title}</h4>${mid ? `<span class="mid">${mid}</span>` : ''}${info ? `<span class="cbi-iw"><button type="button" class="cbi-i" aria-label="About ${escA(title)}" aria-expanded="false" onclick="window.cbInsInfo(this,event)">${_infoIco}</button><span class="cbi-info" role="tooltip">${info}</span></span>` : ''}${right ? `<span class="rt">${right}</span>` : ''}</div>`;
   window.cbInsInfo = function(btn, e) {
     e.stopPropagation();
     const w = btn.parentNode, on = !w.classList.contains('on');
@@ -1662,7 +1665,7 @@ function monthLabel(d) {
     const bySup = _bySup(items), prevSup = _bySup(prevItems);
     const sups = Object.entries(bySup).sort((a, b) => b[1] - a[1]);
     return `<div class="cbi-sec">${_insH('By supplier', `Each supplier's share of ${what}'s spend. The small arrow figure compares it with the same supplier in ${lbl.tip}.`)}
-      ${sups.length ? `<div class="cbi-sups">${sups.map(([k, v]) => `<div class="cbi-sup" title="${escH(k || 'No supplier')}: ${fmtGBP(v)}"><b>${escH(_first(k))}</b>${_insBar(v / (spent || 1) * 100, '#2563eb')}<span class="num strong r">${_cbK2(v)}</span><span class="mut r">${Math.round(v / (spent || 1) * 100)}%</span><span class="r">${_insDelta(v, prevSup[k] || 0, lbl)}</span></div>`).join('')}</div>` : `<div class="cbi-empty">Nothing purchased in ${what} yet</div>`}</div>`;
+      ${sups.length ? `<div class="cbi-sups" style="grid-template-rows:repeat(${Math.ceil(sups.length / 2)},auto)">${sups.map(([k, v]) => `<div class="cbi-sup" title="${escH(k || 'No supplier')}: ${fmtGBP(v)}"><b>${escH(_first(k))}</b>${_insBar(v / (spent || 1) * 100, '#2563eb')}<span class="num strong r">${_cbK2(v)}</span><span class="mut r">${Math.round(v / (spent || 1) * 100)}%</span><span class="r">${_insDelta(v, prevSup[k] || 0, lbl)}</span></div>`).join('')}</div>` : `<div class="cbi-empty">Nothing purchased in ${what} yet</div>`}</div>`;
   }
   function _insSplitSec(items, prevItems, lbl, spent, what) {
     const split = _splitOf(items), prev = _splitOf(prevItems);
@@ -1806,8 +1809,9 @@ function monthLabel(d) {
     }
     for (let i = 0, t = (7 - (lead + P.days) % 7) % 7; i < t; i++) cells += '<div class="cbi-day empty"></div>';
     const avg = P.today ? P.spent / P.today : 0, pAvg = cut ? pSpent / cut : 0;
-    h += `<div class="cbi-sec">${_insH('By day', `${B ? `<div class="cbi-legend"><span><i style="background:#22c55e"></i>Within the day's share</span><span><i style="background:#f59e0b"></i>Over the day's share</span>${P.isCur ? '<span><i style="background:#bfdbfe"></i>Still to spend</span><span><i class="ring"></i>Today</span>' : ''}</div>` : ''}<p>${B ? `Past days show what was spent against ${_cbK2(P.daily)} a day${P.isCur && P.daysToGo ? `; coming days show ${_cbK2(P.perDayNow)} a day to stay on budget` : ''}.` : 'What was spent each day.'} Hover a day to see the same date in ${pmS}.</p>`,
-        P.today ? `${_cbK2(avg)} a day on average ${_insDelta(avg, pAvg, lbl)}` : '')}
+    const legend = B ? `<span class="cbi-legend"><span><i style="background:#22c55e"></i>Within the day's share</span><span><i style="background:#f59e0b"></i>Over the day's share</span>${P.isCur ? '<span><i style="background:#bfdbfe"></i>Still to spend</span><span><i class="ring"></i>Today</span>' : ''}</span>` : '';
+    h += `<div class="cbi-sec">${_insH('By day', `<p>${B ? `Past days show what was spent against ${_cbK2(P.daily)} a day${P.isCur && P.daysToGo ? `; coming days show ${_cbK2(P.perDayNow)} a day to stay on budget` : ''}.` : 'What was spent each day.'} Hover a day to see the same date in ${pmS}.</p>`,
+        P.today ? `${_cbK2(avg)} a day on average ${_insDelta(avg, pAvg, lbl)}` : '', legend)}
       <div class="cbi-cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => `<div class="cbi-dow">${x}</div>`).join('')}${cells}</div></div>`;
     h += _insSupSec(P.items, pItems, lbl, P.spent, _cbMonthName(m));
     h += _insSplitSec(P.items, pItems, lbl, P.spent, _cbMonthName(m));
