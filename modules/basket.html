@@ -1379,6 +1379,9 @@ function monthLabel(d) {
       return;
     }
     const pct = P.spent / P.budget, pace = P.today / P.days;
+    const _money = v => v < 1000 ? '£' + Math.round(v).toLocaleString() : _cbK2(v);
+    // This week's share of what's left (the days still to come this week × the £ a day); on a Sunday, next week's
+    const wkNow = P.weeks.find(x => x.now), wk = wkNow && wkNow.future ? wkNow : P.weeks.find(x => x.future && !x.now && x.from > P.today) || null;
     const over = pct > 1, ahead = !over && P.spent > P.paceAmt + 0.5;
     arc.setAttribute('stroke', over ? '#ef4444' : ahead ? '#f59e0b' : '#2563eb');
     arc.setAttribute('stroke-dasharray', `${Math.max(0.01, Math.min(1, pct)) * L} ${L + 20}`);
@@ -1386,8 +1389,9 @@ function monthLabel(d) {
     valEl.innerHTML = `${_cbK2(P.spent)} <small>of ${_cbK2(P.budget)}</small>`;
     subEl.innerHTML = over
       ? `<span class="over">${_cbK2(-P.left)} over</span>`
-      : `<span class="ok">${_cbK2(P.left)} left</span>${P.daysToGo ? ` · ${P.perDayNow < 1000 ? '£' + Math.round(P.perDayNow).toLocaleString() : _cbK2(P.perDayNow)} a day` : ''}`;
+      : `<span class="ok">${_cbK2(P.left)} left</span>${P.daysToGo ? ` · ${_money(P.perDayNow)} a day` : ''}${wk ? ` · ${_money(wk.toSpend)} ${wk.now ? 'this' : 'next'} week` : ''}`;
     if (w) w.title = `${_cbMonthLabel(_cbBudgetMonth)}: ${fmtGBP(P.spent)} spent of ${fmtGBP(P.budget)} (${Math.round(pct * 100)}%). `
+      + (wk && !over ? `${wk.now ? 'This' : 'Next'} week's share of what's left: ${fmtGBP(wk.toSpend)} (${wk.future} day${wk.future !== 1 ? 's' : ''}). ` : '')
       + `The needle is where spending should be today (${fmtGBP(P.paceAmt)})${ahead ? ' — spending is ahead of it' : ''}. Click for insights.`;
   }
 
