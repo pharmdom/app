@@ -318,6 +318,29 @@
   .cb-po-bar button.go:disabled { opacity: .6; cursor: progress; }
   .cb-po-bar button.go svg { width: 14px; height: 14px; }
   .cb-card.inquire-card:hover { border-color: #f59e0b; box-shadow: 0 3px 10px rgba(245,158,11,.15); }
+  /* ── Product tiles (two per row in each supplier column) ── */
+  .cb-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cb-card.cb-tile { padding: 0; overflow: hidden; border-radius: 12px; display: flex; flex-direction: column; position: relative; }
+  .cb-tile-pic { position: relative; height: 64px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .cb-tile.nl .cb-tile-pic { background: #eff6ff; color: #1d4ed8; }
+  .cb-tile.repl .cb-tile-pic { background: #f5f3ff; color: #6d28d9; }
+  .cb-tile-pic .ini { font-size: 16px; font-weight: 700; letter-spacing: .3px; }
+  .cb-tile-pic img { position: absolute; inset: 6px 22px; width: calc(100% - 44px); height: calc(100% - 12px); object-fit: contain; z-index: 1; background: inherit; }
+  .cb-tile-pic img + .ini { visibility: hidden; }
+  .cb-tile-fold { position: absolute; top: 0; left: 0; width: 0; height: 0; border-style: solid; border-width: 22px 22px 0 0; z-index: 2; }
+  .cb-tile.nl .cb-tile-fold { border-color: #3b82f6 transparent transparent transparent; }
+  .cb-tile.repl .cb-tile-fold { border-color: #8b5cf6 transparent transparent transparent; }
+  .cb-tile-ok { position: absolute; top: 6px; right: 6px; width: 17px; height: 17px; border-radius: 50%; background: #22c55e; display: flex; align-items: center; justify-content: center; z-index: 2; box-shadow: 0 0 0 2px rgba(255,255,255,.9); }
+  .cb-tile-ok svg { width: 9px; height: 9px; }
+  .cb-tile .cb-po-check { border-radius: 0; z-index: 3; }
+  .cb-tile-body { padding: 8px 10px 9px; min-width: 0; }
+  .cb-tile .cb-card-name { font-size: 12px; font-weight: 600; margin-bottom: 3px; }
+  .cb-tile-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 11px; }
+  .cb-tile-foot .m { color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .cb-tile-foot .sep { margin: 0 4px; color: #cbd5e1; }
+  .cb-tile-foot .d.mid { color: #c2410c; font-weight: 600; } .cb-tile-foot .d.old { color: #dc2626; font-weight: 600; }
+  .cb-tile-foot b { font-size: 12px; font-weight: 700; color: #0f172a; white-space: nowrap; flex-shrink: 0; }
+  .cb-tile.inquire-card .cb-tile-body { background: #fffbeb; }
   .cb-card-name {
     font-size: 12.5px; font-weight: 600; color: #0f172a;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 5px;
@@ -415,8 +438,6 @@
   .cb-drawer-badge.pur     { background: rgba(34,197,94,.18);  border: 1px solid rgba(34,197,94,.3);  color: #4ade80; }
   .cb-drawer-badge.inq     { background: rgba(245,158,11,.18); border: 1px solid rgba(245,158,11,.3); color: #fbbf24; }
   .cb-drawer-badge.submitted { background: rgba(34,197,94,.18); border: 1px solid rgba(34,197,94,.3); color: #4ade80; }
-  .cb-order-submitted-row{display:flex;align-items:center;gap:5px;margin-top:6px;padding:4px 8px;background:#ecfdf5;border:1px solid #86efac;border-radius:6px;color:#15803d;font-size:11px;font-weight:700;width:fit-content;}
-  .cb-order-submitted-row svg{width:11px;height:11px;flex-shrink:0;}
   .cb-order-submitted-toggle{display:flex;align-items:center;gap:8px;padding:9px 11px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;color:#334155;}
   .cb-order-submitted-toggle input[type="checkbox"]{width:15px;height:15px;cursor:pointer;accent-color:#16a34a;flex-shrink:0;}
  .cb-drawer-name { font-size: 16px; font-weight: 700; color: #fff; padding-right: 36px; line-height: 1.3; margin-bottom: 3px; position: relative; z-index: 1; }
@@ -2162,7 +2183,7 @@ function _cbPriceTrend(histArr, currentCost, fallbackOriginal){
 
   function _renderRevealSection(items, revealKey, cardFn, isPurchased, isInquire, kindDone) {
     const shown = _cbRevealCounts[revealKey] || CB_REVEAL_STEP;
-    let html = items.slice(0, shown).map(p=>cardFn(p,isPurchased,isInquire)).join('');
+    let html = `<div class="cb-tiles">${items.slice(0, shown).map(p=>cardFn(p,isPurchased,isInquire)).join('')}</div>`;
     const remaining = items.length - shown;
     const canRevealMore = remaining > 0 || !kindDone;
     if (canRevealMore) {
@@ -3531,64 +3552,48 @@ function _avatar(imgUrl, name, cls) {
   }
 
 
+// ── Product tile: picture on top (blue = new line, purple = replenishment, shown by the corner fold),
+//    name, then days in basket · units and the line total. Green tick on the picture = order submitted.
+function _cbTile(o) {
+    const ini = (o.name||'?').split(' ').filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('');
+    const typeLbl = o.kind === 'nl' ? 'New line' : 'Replenishment';
+    const days = o.isPurchased ? null : _cbDaysInBasket(o.added);
+    const dCls = days === null ? '' : days > 7 ? 'old' : days > 3 ? 'mid' : '';
+    const dTxt = days === null ? '' : days === 0 ? 'today' : days + 'd';
+    const dTip = days === null ? '' : days === 0 ? 'Added to the basket today' : `${days} day${days !== 1 ? 's' : ''} in basket`;
+    const pic = `<div class="cb-tile-pic">${o.img ? `<img class="cb-zoom" src="${escA(o.img)}" alt="" title="View image" data-cap="${escA(o.name||'')}" onclick="event.stopPropagation();window.cbOpenImg(this.src,this.dataset.cap)" onerror="this.remove()">` : ''}<span class="ini">${escH(ini)}</span>`
+      + `<i class="cb-tile-fold" title="${typeLbl}" aria-label="${typeLbl}"></i>`
+      + (o.submitted ? `<i class="cb-tile-ok" title="Order submitted" aria-label="Order submitted"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></i>` : '')
+      + (o.poAble ? `<label class="cb-po-check" title="Select for a PO request" onclick="event.stopPropagation()"><input type="checkbox"${o.poOn?' checked':''} onchange="window.cbPoToggle('${escA(o.poKey)}',this.checked)"><span></span></label>` : '')
+      + `</div>`;
+    const bits = [];
+    if (dTxt) bits.push(`<span class="d ${dCls}" title="${dTip}">${dTxt}</span>`);
+    if (o.qty > 0) bits.push(`<span title="${o.qty.toLocaleString()} units">${o.qtyTxt} units</span>`);
+    return `<div class="cb-card cb-tile ${o.kind}${o.isInquire?' inquire-card':''}${o.poAble?' cb-po-able':''}${o.poOn?' cb-po-on':''}"${o.poAble?` data-po-key="${escA(o.poKey)}"`:''} onclick="${o.open}">
+      ${pic}
+      <div class="cb-tile-body">
+        <div class="cb-card-name" title="${escH(cbNiceName(o.name||''))}">${o.test?'<span class="cb-test-tag" title="From the Test page — not counted in any totals">Test</span>':''}${escH(cbNiceName(o.name||'—'))}</div>
+        <div class="cb-tile-foot"><span class="m">${bits.join('<span class="sep">·</span>')}</span>${o.total>0?`<b>${fmtGBP(o.total)}</b>`:''}</div>
+      </div>
+    </div>`;
+  }
+
 function _nlCard(p,isPurchased,isInquire) {
     const cost=parseFloat(p.cost_of_unit); const qty=parseFloat(p.unit_quantity)||0;
     const total=!isNaN(cost)?cost*qty:0;
-    const tagCls=isPurchased?'pur':isInquire?'inq':'nl';
-    const tagTxt=isPurchased?'Purchased':isInquire?'Inquire':'New Line';
-    const cardCls=isPurchased?'purchased':isInquire?'inquire':'nl';
-    const daysBadge = !isPurchased ? _cbDaysBadgeHtml(p.basket_added_at||p.last_updated||p.created_at) : '';
-    const orderSubmittedRow = p.order_submitted ? `<div class="cb-order-submitted-row">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-      Order Submitted
-    </div>` : '';
     const poAble = !isPurchased && !isInquire && _cbPoEligible(p); const poKey = _cbPoKey('nl', p); const poOn = poAble && _cbPoSel.has(poKey);
-    return `<div class="cb-card${isInquire?' inquire-card':''}${poAble?' cb-po-able':''}${poOn?' cb-po-on':''}"${poAble?` data-po-key="${escA(poKey)}"`:''} onclick="window.openCbDrawer('nl','${_safeJson(p)}')">
-      <div style="display:flex;align-items:center;gap:9px;margin-bottom:6px;">
-        ${poAble ? `<div class="cb-po-av">${_avatar(p.image_url||'', p.product_name, tagCls)}<label class="cb-po-check" title="Select for a PO request" onclick="event.stopPropagation()"><input type="checkbox"${poOn?' checked':''} onchange="window.cbPoToggle('${escA(poKey)}',this.checked)"><span></span></label></div>` : _avatar(p.image_url||'', p.product_name, tagCls)}
-         <div style="flex:1;min-width:0;">
-          <div class="cb-card-name" title="${escH(cbNiceName(p.product_name||''))}">${escH(cbNiceName(p.product_name||'—'))}</div>
-          <div class="cb-card-meta">
-            ${daysBadge}
-            <div style="display:flex;align-items:center;gap:5px;margin-left:auto;">
-              ${qty>0?`<span class="cb-card-val" style="color:#64748b;font-weight:600;">${fmtVal(qty)} Units</span>`:''}
-              ${total>0?`<span class="cb-card-val">${fmtGBP(total)}</span>`:''}
-            </div>
-          </div>
-          ${orderSubmittedRow}
-        </div>
-      </div>
-    </div>`;
+    return _cbTile({ kind:'nl', name:p.product_name, img:p.image_url||'', added:p.basket_added_at||p.last_updated||p.created_at,
+      isPurchased, isInquire, submitted:!!p.order_submitted, qty, qtyTxt:fmtVal(qty), total, poAble, poKey, poOn,
+      open:`window.openCbDrawer('nl','${_safeJson(p)}')` });
   }
 
 function _replCard(p,isPurchased,isInquire) {
     const cost=_cbReplDisplayCost(p); const qty=parseInt(p.order_qty)||0;
     const total=cost*qty;
-    const tagCls=isPurchased?'pur':isInquire?'inq':'repl';
-    const tagTxt=isPurchased?'Purchased':isInquire?'Inquire':'Replenishment';
-    const cardCls=isPurchased?'purchased':isInquire?'inquire':'repl';
-    const daysBadge = !isPurchased ? _cbDaysBadgeHtml(p.basket_added_at) : '';
-    const orderSubmittedRow = p.order_submitted ? `<div class="cb-order-submitted-row">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-      Order Submitted
-    </div>` : '';
     const poAble = !isPurchased && !isInquire && _cbPoEligible(p); const poKey = _cbPoKey('repl', p); const poOn = poAble && _cbPoSel.has(poKey);
-    return `<div class="cb-card${isInquire?' inquire-card':''}${poAble?' cb-po-able':''}${poOn?' cb-po-on':''}"${poAble?` data-po-key="${escA(poKey)}"`:''} onclick="window.openCbDrawer('repl','${_safeJson(p)}')">
-      <div style="display:flex;align-items:center;gap:9px;margin-bottom:6px;">
-        ${poAble ? `<div class="cb-po-av">${_avatar(p.image_url||'', p.name, tagCls)}<label class="cb-po-check" title="Select for a PO request" onclick="event.stopPropagation()"><input type="checkbox"${poOn?' checked':''} onchange="window.cbPoToggle('${escA(poKey)}',this.checked)"><span></span></label></div>` : _avatar(p.image_url||'', p.name, tagCls)}
-<div style="flex:1;min-width:0;">
-          <div class="cb-card-name" title="${escH(cbNiceName(p.name||''))}">${_cbIsTest(p)?'<span class="cb-test-tag" title="From the Test page — not counted in any totals">Test</span>':''}${escH(cbNiceName(p.name||'—'))}</div>
-          <div class="cb-card-meta">
-            ${daysBadge}
-            <div style="display:flex;align-items:center;gap:5px;margin-left:auto;">
-              ${qty>0?`<span class="cb-card-val" style="color:#64748b;font-weight:600;">${qty.toLocaleString()} Units</span>`:''}
-              ${total>0?`<span class="cb-card-val">${fmtGBP(total)}</span>`:''}
-            </div>
-          </div>
-          ${orderSubmittedRow}
-        </div>
-      </div>
-    </div>`;
+    return _cbTile({ kind:'repl', name:p.name, img:p.image_url||'', added:p.basket_added_at, test:_cbIsTest(p),
+      isPurchased, isInquire, submitted:!!p.order_submitted, qty, qtyTxt:qty.toLocaleString(), total, poAble, poKey, poOn,
+      open:`window.openCbDrawer('repl','${_safeJson(p)}')` });
   }
 
   function _nlListCard(p,isPurchased,isInquire) {
