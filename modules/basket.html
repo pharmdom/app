@@ -233,6 +233,20 @@
     border-radius: 12px; border: 1px solid #e2e8f0; background: #fff;
     flex: 0 0 355px; width: 355px; transition: box-shadow .2s;
   }
+  /* No Supplier: frozen first column, collapsible */
+  .cb-kanban-col.cb-col-pin { position: sticky; left: 0; z-index: 4; box-shadow: 12px 0 0 0 var(--cb-pin-bg, #fff), 14px 0 16px -6px rgba(15,23,42,.14); transition: flex-basis .2s ease, width .2s ease; }
+  .cb-pin-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; border: 1px solid #e2e8f0; background: #fff; color: #64748b; cursor: pointer; padding: 0; flex-shrink: 0; transition: color .12s, border-color .12s, background .12s; }
+  .cb-pin-btn:hover { color: #0f172a; border-color: #cbd5e1; background: #f1f5f9; }
+  .cb-pin-btn:focus-visible, .cb-pin-rail:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+  .cb-pin-btn svg { width: 13px; height: 13px; }
+  .cb-pin-rail { display: none; }
+  .cb-col-pin.collapsed { flex-basis: 46px; width: 46px; }
+  .cb-col-pin.collapsed > :not(.cb-pin-rail) { display: none; }
+  .cb-col-pin.collapsed .cb-pin-rail { display: flex; flex-direction: column; align-items: center; gap: 12px; height: 100%; width: 100%; padding: 10px 0; border: none; background: #f8fafc; font: inherit; cursor: pointer; }
+  .cb-col-pin.collapsed .cb-pin-rail:hover .cb-pin-btn { color: #0f172a; border-color: #cbd5e1; }
+  .cb-pin-lbl { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 11.5px; font-weight: 700; letter-spacing: .3px; color: #334155; white-space: nowrap; }
+  .cb-pin-n { font-size: 10.5px; font-weight: 700; color: #475569; background: #e2e8f0; border-radius: 99px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: reduce) { .cb-kanban-col.cb-col-pin { transition: none; } }
   /* MOQ met: a green tick on the supplier's initials */
   .cb-moq-av { position: relative; display: inline-flex; flex-shrink: 0; }
   .cb-moq-av > i { position: absolute; right: -4px; bottom: -4px; width: 13px; height: 13px; border-radius: 50%; background: #22c55e; border: 2px solid #f8fafc; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
@@ -2292,6 +2306,21 @@ window.setCbTab = function(tab) {
   }
 window.setCbFilter = function(f) { _cbFilter=f; _cbPage=1; _updateTypeDropdown(); window.renderCentralBasket(true); _cbLoadBudgetBar();};
 
+  // No Supplier column: pinned on the left; collapse/expand (remembered in this browser, open by default)
+  let _cbPinCollapsed = false;
+  try { _cbPinCollapsed = localStorage.getItem('cbNoSupCollapsed') === '1'; } catch (e) {}
+  window.cbTogglePin = function() {
+    _cbPinCollapsed = !_cbPinCollapsed;
+    try { localStorage.setItem('cbNoSupCollapsed', _cbPinCollapsed ? '1' : '0'); } catch (e) {}
+    document.querySelectorAll('.cb-col-pin').forEach(c => c.classList.toggle('collapsed', _cbPinCollapsed));
+  };
+  // the strip beside the pinned column takes the page colour, so columns slide cleanly underneath
+  function _cbPinBg() {
+    const k = document.querySelector('.cb-kanban'); if (!k) return;
+    let el = k, bg = '';
+    while (el && el !== document.documentElement) { const c = getComputedStyle(el).backgroundColor; if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) { bg = c; break; } el = el.parentElement; }
+    k.style.setProperty('--cb-pin-bg', bg || '#fff');
+  }
   window.cbJumpToSection = function(sectionId) {
     document.getElementById(sectionId)?.scrollIntoView({ behavior:'smooth', block:'start' });
   };
@@ -3441,6 +3470,7 @@ function _nlLineValue(p) { return (parseFloat(p.cost_of_unit)||0) * (parseFloat(
       supplierBuckets[name].repl.sort((a,b) => _replLineValue(b) - _replLineValue(a));
     });
     supplierNames.sort((a,b) => {
+      if (a==='No Supplier' || b==='No Supplier') return a==='No Supplier' ? -1 : b==='No Supplier' ? 1 : 0;
       const supA=_cbSupplierList.find(s=>s.name===a), supB=_cbSupplierList.find(s=>s.name===b);
       const moqA=supA?.moq||0, moqB=supB?.moq||0;
       const pctA = moqA>0 ? _cbSupplierValue(supplierBuckets,a)/moqA : -1;
@@ -3463,14 +3493,20 @@ const supObj = _cbSupplierList.find(s=>s.name===sup);
       const moqMet = supMoq>0 && supVal>=supMoq;
       const moqPct = supMoq>0 ? Math.min(100, Math.round((supVal/supMoq)*100)) : 0;
 
-      kanbanHtml += `<div class="cb-kanban-col${moqMet?' cb-moq-met':''}" data-supplier="${escH(sup)}">
+      const isPin = sup==='No Supplier';
+      kanbanHtml += `<div class="cb-kanban-col${moqMet?' cb-moq-met':''}${isPin?' cb-col-pin'+(_cbPinCollapsed?' collapsed':''):''}" data-supplier="${escH(sup)}">
+        ${isPin ? `<button type="button" class="cb-pin-rail" title="Show the No Supplier column" aria-label="Show the No Supplier column" onclick="window.cbTogglePin()">
+            <span class="cb-pin-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg></span>
+            <span class="cb-pin-lbl">No Supplier</span>
+            <span class="cb-pin-n">${total}</span>
+          </button>` : ''}
         <div class="cb-kanban-header" style="background:#f8fafc;color:#0f172a;">
           <div style="display:flex;align-items:center;gap:7px;justify-content:space-between;margin-bottom:${supMoq>0?'7px':'0'};">
             <div style="display:flex;align-items:center;gap:7px;min-width:0;">
               ${moqMet ? `<span class="cb-moq-av" title="MOQ met">${_cbSupplierAvatar(sup)}<i aria-label="MOQ met"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></i></span>` : _cbSupplierAvatar(sup)}
               <span style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escH(sup)}</span>
               </div>
-            <span class="cb-jumps">${testN?`<span class="cb-test-tag" title="From the Test page — not counted">+${testN} test</span>`:''}<button type="button" class="cb-jump repl${!b.repl.length?' off':''}" title="Replenishments: ${replN} · ${fmtGBP(replVal)}${b.repl.length?' — click to jump':''}" aria-label="Replenishments ${replN}" onclick="window.cbJumpToSection('${replSecId}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><polyline points="21 3 21 8 16 8"/><polyline points="3 21 3 16 8 16"/></svg>${replN}</button><button type="button" class="cb-jump nl${!b.nl.length?' off':''}" title="New lines: ${b.nl.length} · ${fmtGBP(nlVal)}${b.nl.length?' — click to jump':''}" aria-label="New lines ${b.nl.length}" onclick="window.cbJumpToSection('${nlSecId}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>${b.nl.length}</button></span>
+            <span class="cb-jumps">${testN?`<span class="cb-test-tag" title="From the Test page — not counted">+${testN} test</span>`:''}<button type="button" class="cb-jump repl${!b.repl.length?' off':''}" title="Replenishments: ${replN} · ${fmtGBP(replVal)}${b.repl.length?' — click to jump':''}" aria-label="Replenishments ${replN}" onclick="window.cbJumpToSection('${replSecId}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><polyline points="21 3 21 8 16 8"/><polyline points="3 21 3 16 8 16"/></svg>${replN}</button><button type="button" class="cb-jump nl${!b.nl.length?' off':''}" title="New lines: ${b.nl.length} · ${fmtGBP(nlVal)}${b.nl.length?' — click to jump':''}" aria-label="New lines ${b.nl.length}" onclick="window.cbJumpToSection('${nlSecId}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>${b.nl.length}</button>${isPin?`<button type="button" class="cb-pin-btn" style="margin-left:2px" title="Collapse the No Supplier column" aria-label="Collapse the No Supplier column" onclick="window.cbTogglePin()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg></button>`:''}</span>
           </div>
           ${supMoq>0 ? `<div>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;">
@@ -3508,6 +3544,7 @@ const supObj = _cbSupplierList.find(s=>s.name===sup);
     });
 const _cbKanbanEl = body.querySelector('.cb-kanban');
     if (_cbKanbanEl) _cbKanbanEl.scrollLeft = _cbKanbanScrollLeft;
+    _cbPinBg();
     _cbPoAfterRender();
   };
 
