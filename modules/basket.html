@@ -166,7 +166,13 @@
   .cbi-tr.faded { opacity: .6; }
   .cbi-tr small { display: block; font-size: 11px; color: #64748b; margin-top: 1px; }
   .cbi-weeks .cbi-tr { grid-template-columns: 170px 90px 90px 90px minmax(0, 1fr) 130px; }
-  .cbi-subs .cbi-tr { grid-template-columns: 140px minmax(0, 1fr) 150px 80px 46px 64px; }
+  .cbi-subs .cbi-tr { grid-template-columns: 140px minmax(0, 1fr) 150px 80px 64px; gap: 0; }
+  .cbi-subs .cbi-tr > * { padding: 0 12px; }
+  .cbi-subs .cbi-tr > :first-child { padding-left: 0; }
+  .cbi-subs .cbi-tr > :last-child { padding-right: 0; }
+  .cbi-subs .cbi-tr > :not(:first-child) { border-left: 1px solid #f3f5f8; align-self: stretch; display: flex; align-items: center; }   /* faint column lines */
+  .cbi-subs .cbi-tr > .r:not(:first-child) { justify-content: flex-end; }
+  .cbi-subs .cbi-tr > .num { gap: 4px; white-space: nowrap; }
   .cbi-body .r { text-align: right; } .cbi-body .num { font-variant-numeric: tabular-nums; }
   .cbi-body .strong { font-weight: 700; } .cbi-body .blue { color: #1d4ed8; font-weight: 600; }
   .cbi-body .mut { color: #64748b; } .cbi-body .good { color: #15803d; font-weight: 600; } .cbi-body .bad { color: #b45309; font-weight: 600; } .cbi-body .green { color: #15803d; }
@@ -197,6 +203,7 @@
   .cbi-sup > :not(:first-child) { border-left: 1px solid #f3f5f8; }   /* faint column lines */
   .cbi-share { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .cbi-share .pct { flex: 0 0 30px; text-align: right; font-size: 11.5px; font-weight: 600; color: #2563eb; font-variant-numeric: tabular-nums; }   /* same blue as the bar */
+  .cbi-share .pct.green { color: #16a34a; flex-basis: 34px; }   /* Order submitted: same green as its bar */
   .cbi-share .cbi-mini { flex: 1; min-width: 0; }
   .cbi-sup-h { font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: #64748b; padding: 0 0 6px; border-bottom: 1px solid #eef2f6; margin-bottom: 3px; }
   .cbi-sup-h span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1963,8 +1970,8 @@ function monthLabel(d) {
     </div>
     <div class="cbi-month"><div class="cbi-track"><i style="width:${pct}%;background:#22c55e"></i></div><div class="cbi-track-lbl"><span>Submitted ${_cbK2(sub)}</span><span class="end">Not yet ${_cbK2(tot - sub)}</span></div></div>`;
     h += `<div class="cbi-sec">${_insH('By supplier', '<p>How much of each supplier\'s lines in the To Purchase basket are marked "Order submitted", most submitted first. Suppliers with nothing submitted are faded.</p><p><b>Delivers</b> is how many working days (Mon–Fri) the supplier usually takes to deliver, as set on the Suppliers page, so you can see roughly when submitted orders should arrive.</p>')}
-      ${rows.length ? `<div class="cbi-tbl cbi-subs"><div class="cbi-tr cbi-th"><span>Supplier</span><span>Submitted of basket</span><span class="r">Value</span><span class="r">Lines</span><span class="r">%</span><span class="r" title="Working days (Mon–Fri) to deliver, set on the Suppliers page">Delivers</span></div>
-      ${rows.map(([k, g]) => { const p = g.tv > 0 ? g.v / g.tv * 100 : 0; return `<div class="cbi-tr${g.n ? '' : ' faded'}" title="${escH(k || 'No supplier')}: ${fmtGBP(g.v)} of ${fmtGBP(g.tv)} submitted"><span><b>${escH(_first(k))}</b></span><span>${_insBar(p, '#22c55e')}</span><span class="r num"><b class="green">${_cbK2(g.v)}</b> <span class="mut">of ${_cbK2(g.tv)}</span></span><span class="r mut">${g.n} of ${g.tn}</span><span class="r strong">${Math.round(p)}%</span><span class="r">${k ? _cbSlaCell(k) : '<span class="cbi-sla none">—</span>'}</span></div>`; }).join('')}</div>` : '<div class="cbi-empty">The To Purchase basket is empty</div>'}</div>`;
+      ${rows.length ? `<div class="cbi-tbl cbi-subs"><div class="cbi-tr cbi-th"><span>Supplier</span><span>Submitted of basket</span><span class="r">Value</span><span class="r">Lines</span><span class="r" title="Working days (Mon–Fri) to deliver, set on the Suppliers page">Delivers</span></div>
+      ${rows.map(([k, g]) => { const p = g.tv > 0 ? g.v / g.tv * 100 : 0; return `<div class="cbi-tr${g.n ? '' : ' faded'}" title="${escH(k || 'No supplier')}: ${fmtGBP(g.v)} of ${fmtGBP(g.tv)} submitted"><span><b>${escH(_first(k))}</b></span><span class="cbi-share"><span class="pct green">${Math.round(p)}%</span>${_insBar(p, '#22c55e')}</span><span class="r num"><b class="green">${_cbK2(g.v)}</b> <span class="mut">of ${_cbK2(g.tv)}</span></span><span class="r mut">${g.n} of ${g.tn}</span><span class="r">${k ? _cbSlaCell(k) : '<span class="cbi-sla none">—</span>'}</span></div>`; }).join('')}</div>` : '<div class="cbi-empty">The To Purchase basket is empty</div>'}</div>`;
     const split = ['nl', 'rp'].map(k => { const all = items.filter(i => (i.kind === 'nl') === (k === 'nl')), s = all.filter(i => i.submitted); return { k, v: s.reduce((t, i) => t + i.total, 0), n: s.length, tv: all.reduce((t, i) => t + i.total, 0), tn: all.length }; });
     h += `<div class="cbi-sec">${_insH('New lines vs replenishments', '<p>What\'s been submitted, split by type, and how much of each type in the basket that is.</p>')}
       ${_insSplit(split.map(x => ({ ...x, main: fmtGBP(x.v), sub: `${sub ? Math.round(x.v / sub * 100) : 0}% of submitted`, meta: `${x.n} of ${x.tn} line${x.tn !== 1 ? 's' : ''} · ${x.tv ? Math.round(x.v / x.tv * 100) : 0}% of ${_cbK2(x.tv)} in the basket` })), _cbK2(sub), 'submitted')}</div>`;
