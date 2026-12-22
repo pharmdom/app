@@ -118,6 +118,10 @@ td.r, th.r { text-align: right; }
 .sf-foot{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#f8fafc;border-top:1px solid #f1f5f9;font-size:11.5px;color:#64748b;font-weight:600;flex-shrink:0}
 .sf-clear{border:0;background:transparent;color:#64748b;font-size:11.5px;font-weight:700;font-family:inherit;cursor:pointer;padding:2px 0}
 .sf-clear:hover{color:#dc2626}
+.sf-foot-r{display:inline-flex;align-items:center;gap:12px}
+.sf-dl{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:9px;border:none;background:#0f172a;color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.sf-dl svg{width:13px;height:13px}
+.sf-dl:hover{background:#1e293b}
 .filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; min-height: 0; }
 .filter-toggle-btn {
   display: inline-flex; align-items: center; gap: 6px;
@@ -783,9 +787,6 @@ label.sd-ean:focus-within { border-color: rgba(147,197,253,.7); background: rgba
     <button type="button" class="sf-btn" id="filterToggleBtn" onclick="sfToggle(event)" title="Filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>Filters<span class="sf-n" id="sfN"></span><span id="filterDot" hidden></span></button>
     </div>
         <div style="display:flex;align-items:center;gap:8px;">
-      <button class="btn btn-ghost" onclick="openReportModal()" title="Download summary" aria-label="Download summary" style="padding-left:0;padding-right:0;width:36px;justify-content:center;">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      </button>
       <button class="btn rso-open-btn" onclick="rsoOpen()" title="Add an ASIN for Reverse Sourcing">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
         Opportunity ASIN
@@ -3628,11 +3629,12 @@ function sfToggle(e){
   if(sfEl('sfPop')){ sfClose(); return; }
   const btn=sfEl('filterToggleBtn'); if(!btn) return;
   const pop=document.createElement('div'); pop.id='sfPop'; pop.className='sf-pop';
-  pop.innerHTML='<div class="sf-tabs" role="tablist"></div><div class="sf-body"></div><div class="sf-foot"><span id="sfShow"></span><button type="button" class="sf-clear" data-act="clear">Clear all</button></div>';
+  pop.innerHTML='<div class="sf-tabs" role="tablist"></div><div class="sf-body"></div><div class="sf-foot"><span id="sfShow"></span><span class="sf-foot-r"><button type="button" class="sf-clear" data-act="clear">Clear all</button><button type="button" class="sf-dl" data-act="dl" title="Download the performance report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Download</button></span></div>';
   document.body.appendChild(pop); btn.classList.add('open');
   pop.addEventListener('pointerdown',ev=>ev.stopPropagation());
   pop.addEventListener('click',ev=>{
     const t=ev.target;
+    if(t.closest('[data-act=dl]')){ sfClose(); openReportModal(); return; }
     if(t.closest('[data-act=clear]')){ for(const k in SF_FIELDS) sfSet(SF_FIELDS[k],''); sfSet('fDateFrom',''); sfSet('fDateTo',''); sfPreset=''; onCustomDateChange(); return; }
     const pr=t.closest('[data-preset]');
     if(pr){ const k=pr.dataset.preset; if(sfPreset===k){ sfPreset=''; setDatePreset('all'); } else { sfPreset=k; setDatePreset(k); } return; }
