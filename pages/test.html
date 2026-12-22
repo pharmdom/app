@@ -108,6 +108,19 @@
 #rp2 .slot-x{position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:6px;border:0;background:transparent;color:var(--tx4);cursor:pointer;display:none;align-items:center;justify-content:center}
 #rp2 .slot.ok .slot-x,#rp2 .slot.err .slot-x{display:flex}
 #rp2 .slot-x:hover{background:rgba(15,23,42,.06);color:var(--tx)}
+#rp2 .vq-box{padding:18px 24px;border-bottom:1px solid var(--bd2);display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:linear-gradient(180deg,rgba(59,110,248,.05),transparent)}
+#rp2 .vq-ic{width:38px;height:38px;border-radius:11px;background:rgba(59,110,248,.1);color:#3b6ef8;display:grid;place-items:center;flex-shrink:0}
+#rp2 .vq-ic svg{width:19px;height:19px}
+#rp2 .vq-t{font-size:13.5px;font-weight:700;margin:0 0 2px}
+#rp2 .vq-d{font-size:12px;color:var(--tx3);line-height:1.5}
+#rp2 .vq-ctl{display:flex;align-items:center;gap:8px;margin-left:auto}
+#rp2 .vq-ctl select{height:34px;border:1px solid var(--bd);border-radius:9px;background:var(--sf);color:var(--tx);font:inherit;font-size:12.5px;padding:0 8px}
+#rp2 .vq-prog{flex-basis:100%;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--tx2)}
+#rp2 .vq-track{flex:1;height:6px;border-radius:6px;background:var(--bd2);overflow:hidden}
+#rp2 .vq-bar{height:100%;width:0;background:#3b6ef8;border-radius:6px;transition:width .4s}
+#rp2 .vq-or{padding:12px 24px 0;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--tx3)}
+#rp2 .mixc{font-family:inherit;display:inline-flex;gap:4px;align-items:baseline;padding:2px 7px;margin:0 4px 3px 0;border-radius:6px;background:var(--sf2);border:1px solid var(--bd2);font-size:11.5px;white-space:nowrap}
+#rp2 .mixc b{font-weight:600;color:var(--tx2)}
 #rp2 .up-foot{padding:14px 24px;background:var(--sf2);border-top:1px solid var(--bd2);display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
 #rp2 .up-note{font-size:11.5px;color:var(--tx3);line-height:1.55;max-width:520px}
 #rp2 .up-steps{margin-top:16px;background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:14px 18px}
@@ -761,10 +774,25 @@
           <div class="up-head">
             <div style="flex:1">
               <h3>Start a replenishment cycle</h3>
-              <p>Drop the four Veeqo exports below — you can drop all four at once anywhere on this card and they'll be sorted into the right slots.</p>
+              <p>Get the figures straight from Veeqo, or upload the four Veeqo exports as before.</p>
             </div>
             <button class="btn ghost sm" id="rp2BackBtn" style="display:none" onclick="rp2.tab('review')">Back to current cycle</button>
           </div>
+          <div class="vq-box">
+            <div class="vq-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg></div>
+            <div style="min-width:0;flex:1">
+              <div class="vq-t">Get from Veeqo</div>
+              <div class="vq-d">Reads purchase orders, stock history and live stock directly — no exports needed. Takes a few minutes.</div>
+            </div>
+            <div class="vq-ctl">
+              <select id="rp2VqDays" title="Which products to include: those received on a purchase order in this period">
+                <option value="14">Bought in last 14 days</option><option value="30" selected>Bought in last 30 days</option><option value="45">Bought in last 45 days</option><option value="60">Bought in last 60 days</option>
+              </select>
+              <button class="btn pri" id="rp2VqBtn" onclick="rp2.vqRun()">Get from Veeqo</button>
+            </div>
+            <div class="vq-prog" id="rp2VqProg" style="display:none"><span class="spin" style="width:13px;height:13px;border-width:2px"></span><span id="rp2VqTxt"></span><div class="vq-track"><div class="vq-bar" id="rp2VqBar"></div></div></div>
+          </div>
+          <div class="vq-or">Or upload the exports</div>
           <div class="up-grid" id="rp2Slots"></div>
           <div class="up-foot">
             <div class="up-note" id="rp2UpNote">Lines already in the Basket are kept — you'll be asked which should take the new numbers. Lines rejected in the last 60 days stay rejected. Everything else is replaced by the new reports.</div>
@@ -786,6 +814,7 @@
             <li><b>Order quantity</b> = 25-day requirement − current stock − incoming, never below 0.</li>
             <li><b>Flags</b>: out of stock, stock drop ≠ order quantities, no sales since purchase, incoming PO (and overdue PO).</li>
           </ol>
+          <p style="font-size:12px;color:var(--tx3);margin:8px 0 0"><b>Get from Veeqo</b> works the same way, with three differences: units sold are the order allocations since the purchase (packs and bundles count back to the product), days only count the days the line had stock, and Stock mismatch means stock was changed outside orders and purchases (manual edits etc.).</p>
           <p style="font-size:12px;color:var(--tx3);margin:8px 0 0">Lines that are out of stock are recorded and brought back for a check in each of the next 4 weekly cycles.</p>
         </details>
       </div>
@@ -1137,6 +1166,7 @@
     }).join('');
     const ready = SLOTS.every(s => S.files[s.key] && !S.files[s.key].err);
     $('rp2GenBtn').disabled = !ready || S.busy;
+    if ($('rp2VqBtn')) $('rp2VqBtn').disabled = S.busy;
   }
   function readFile(file){ return new Promise((res, rej) => { const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = rej; r.readAsText(file); }); }
   async function takeFiles(files, slotKey){
@@ -1270,6 +1300,55 @@
   }
 
   /* ───────── generate (save the cycle) ───────── */
+  // "Get from Veeqo": the replen-veeqo-sync function reads Veeqo a few products at a time; the lines then go through generate() like an upload
+  async function vqRun(){
+    if (S.busy) return;
+    const days = Number($('rp2VqDays').value) || 30;
+    const setP = (t, pct) => { $('rp2VqProg').style.display = ''; $('rp2VqTxt').textContent = t; $('rp2VqBar').style.width = (pct || 0) + '%'; };
+    const call = async body => {
+      const { data, error } = await sb.functions.invoke('replen-veeqo-sync', { body });
+      if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (_) {} throw new Error(m); }
+      if (!data || !data.ok) throw new Error((data && data.error) || 'Veeqo sync failed');
+      return data;
+    };
+    S.busy = true; renderSlots();
+    try {
+      setP('Reading purchase orders…', 3);
+      const st = await call({ action: 'start', days, by: userName() });
+      let done = 0, tries = 0; const total = st.total;
+      setP(`${fmtN(total)} products bought in the last ${days} days · reading stock history…`, 6);
+      while (done < total) {
+        try { const r = await call({ action: 'step', job_id: st.job_id }); done = r.done; tries = 0; }
+        catch (e) { if (++tries >= 3) throw e; await new Promise(r => setTimeout(r, 3000)); continue; }
+        setP(`Checked ${fmtN(done)} of ${fmtN(total)} products…`, 6 + Math.round(done / Math.max(1, total) * 90));
+      }
+      setP('Building the list…', 98);
+      const rows = await fetchAll('test_replen2_vq_lines', 'sku,line', q => q.eq('job_id', st.job_id));
+      const { data: job, error: jErr } = await sb.from('test_replen2_vq_jobs').select('po_lines').eq('id', st.job_id).single();
+      if (jErr) throw jErr;
+      let excluded = 0; const lines = [];
+      rows.forEach(r => {
+        const l = { ...r.line };
+        if (l.excluded) { excluded++; return; }
+        l.veeqo_detail = { calendar_days: l._calendar_days ?? null, adjusted: l._adjusted ?? 0, purchase_found: l._stock_found !== false };
+        Object.keys(l).forEach(k => { if (k[0] === '_') delete l[k]; });
+        lines.push(l);
+      });
+      const poLines = (job.po_lines || []).map(l => ({ sku: normEan(l.sku), raw_sku: l.sku, qty: Number(l.qty) || 0, cost: l.cost, supplier_name: l.supplier_name || '',
+        reference_number: l.reference_number || '', status: l.status || '', currency: l.currency || '', expected_date: l.expected_date ? new Date(l.expected_date) : null }));
+      S.vq = { lines, excluded, poLines, job: st.job_id, days };
+      S.busy = false;
+      await generate();
+    } catch (e) {
+      console.error('Get from Veeqo failed', e);
+      toast('Could not get the figures from Veeqo — ' + (e.message || 'please try again'), 'err');
+    } finally {
+      S.vq = null; S.busy = false;
+      $('rp2VqProg').style.display = 'none';
+      renderSlots();
+    }
+  }
+
   async function generate(){
     if (S.busy) return;
     const btn = $('rp2GenBtn');
@@ -1277,7 +1356,8 @@
     btn.innerHTML = '<span class="spin" style="width:13px;height:13px;border-width:2px;border-color:rgba(255,255,255,.35);border-top-color:#fff"></span>Generating…';
     try {
       const now = new Date();
-      const { lines, excluded, poLines } = calculate(now);
+      const vq = S.vq;   // set by "Get from Veeqo"; otherwise the uploaded files are used
+      const { lines, excluded, poLines } = vq || calculate(now);
       const by = userName();
 
       // existing rows + watch list
@@ -1292,11 +1372,11 @@
 
       // cycle row
       const stats = { lines: lines.length, to_order: lines.filter(l => l.order_qty > 0).length, clearance_excluded: excluded,
-        po_lines: poLines.length, flags: {} };
+        po_lines: poLines.length, flags: {}, source: vq ? 'veeqo' : 'upload' };
       lines.forEach(l => l.flags.forEach(f => stats.flags[f] = (stats.flags[f] || 0) + 1));
       const { data: cyc, error: cErr } = await sb.from('test_replen2_cycles').insert({
         run_at: now.toISOString(), created_by: by,
-        files: Object.fromEntries(SLOTS.map(s => [s.key, S.files[s.key].name])), stats,
+        files: vq ? { source: 'veeqo', job: vq.job, days: vq.days } : Object.fromEntries(SLOTS.map(s => [s.key, S.files[s.key].name])), stats,
       }).select().single();
       if (cErr) throw cErr;
 
@@ -1337,7 +1417,7 @@
         if (w && w.active && w.checks > 0) { l.flags.push('oos_watch'); l.watch_week = w.checks; } else l.watch_week = null;
         if (!l.image_url && e && e.image_url) l.image_url = e.image_url;
         if (keepAsIs(e)) { review.push({ sku: e.sku, cur: { ...e }, nw: { ...l, cycle_id: cyc.id }, checked: false }); return; }   // already in the Basket — kept as is; offered in the review
-        const row = { ...l, sku: e ? e.sku : l.sku, cycle_id: cyc.id, source: 'report', uploaded_at: now.toISOString() };
+        const row = { sales_mix: null, veeqo_detail: null, ...l, sku: e ? e.sku : l.sku, cycle_id: cyc.id, source: 'report', uploaded_at: now.toISOString() };
         if (keepRej(e)) { row.action = 'rej'; row.actioned_at = e.actioned_at; row.actioned_by = e.actioned_by; }
         else { row.action = null; row.actioned_at = null; row.actioned_by = null; row.basket_added_at = null; row.order_submitted = false; row.order_cases = null; row.case_price = null; row.original_cost_price = null; row.supplier_name = null; }
         save.push(row);
@@ -1353,7 +1433,7 @@
           purchase_date: null, purchase_qty: null, stock_after_purchase: null, last_order_date: null, current_stock: w.last_stock,
           units_sold: null, days: null, daily_rate: null, days_left: null, need_25: null, incoming: null, order_qty: null, allocated_qty: null,
           flags: ['oos_watch'], watch_week: w.checks, po_expected: null, po_suppliers: null, urgency: 'C', report_cost: e ? e.report_cost : null, cost_price: e ? e.report_cost : null,
-          cycle_id: cyc.id, source: 'oos_watch', uploaded_at: now.toISOString(),
+          cycle_id: cyc.id, source: 'oos_watch', uploaded_at: now.toISOString(), sales_mix: null, veeqo_detail: null,
         };
         if (keepRej(e)) { row.action = 'rej'; row.actioned_at = e.actioned_at; row.actioned_by = e.actioned_by; }
         else { row.action = null; row.actioned_at = null; row.actioned_by = null; row.basket_added_at = null; row.order_submitted = false; row.order_cases = null; row.case_price = null; row.original_cost_price = null; row.supplier_name = null; }
@@ -1381,7 +1461,7 @@
       }
       S.files = {};
       await loadAll();
-      S.filter = 'order'; S.cur = null; S.preview = null; S.undo = [];
+      S.filter = 'all'; S.cur = null; S.preview = null; S.undo = [];
       tab('review');
       const doneMsg = `${fmtN(lines.length)} lines calculated · ${fmtN(stats.to_order)} need ordering · ${excluded} clearance excluded`;
       if (review.length) rvOpen(review, cyc.id); else toast(doneMsg, 'ok');
@@ -1819,7 +1899,26 @@
       <div style="padding-top:2px">${notesBlock(x, 'rp2ANoteIn')}</div>`;
     const flagsArr = flags;
     const r2 = v => fmtN(v, 2);
-    const calc = isWatchOnly ? '' : `
+    const vd = x.veeqo_detail;
+    const mixLbl = k => k === '1' ? 'Singles' : 'Packs of ' + k;
+    const mixHTML = m => Object.entries(m || {}).sort((a, b) => a[0] - b[0]).map(([k, u]) => `<span class="mixc" title="${fmtN(u)} units taken ${k === '1' ? 'one at a time' : k + ' at a time — a pack of ' + k + ', or ' + k + ' in one order'}"><b>${mixLbl(k)}</b>${fmtN(u)}</span>`).join('');
+    const calc = isWatchOnly ? '' : vd ? `
+      <div class="calc">
+        <div class="k">Last purchase</div><div class="f">${fmtD(x.purchase_date)}${x.purchase_qty != null ? ' · received ' + fmtN(x.purchase_qty) : ''}</div><div class="r">stock ${fmtN(x.stock_after_purchase)}</div>
+        <div class="k">Last order after it</div><div class="f">${x.last_order_date ? fmtD(x.last_order_date) : 'no orders since purchase'}</div><div class="r">stock now ${fmtN(x.current_stock)}</div>
+        <div class="k">Units sold</div><div class="f">order allocations since purchase, incl. packs &amp; bundles</div><div class="r">${fmtN(x.units_sold)}</div>
+        ${x.sales_mix ? `<div class="k">Sold as</div><div class="f" style="grid-column:span 2">${mixHTML(x.sales_mix)}</div>` : ''}
+        <div class="k">Days in stock</div><div class="f">${fmtN(x.days)} of ${fmtN(vd.calendar_days)} days since purchase had stock</div><div class="r">${fmtN(x.days)}</div>
+        <div class="k">Sell-through rate</div><div class="f">${fmtN(x.units_sold)} ÷ ${fmtN(x.days)}</div><div class="r">${r2(x.daily_rate)}/day</div>
+        <div class="k">Days of stock left</div><div class="f">${x.current_stock <= 0 ? 'out of stock' : x.daily_rate > 0 ? fmtN(x.current_stock) + ' ÷ ' + r2(x.daily_rate) : 'no sales — not calculable'}</div><div class="r">${x.current_stock <= 0 ? '0' : dl == null ? '∞' : fmtN(dl, 1)}</div>
+        <div class="k">${D}-day requirement</div><div class="f">⌈${r2(x.daily_rate)} × ${D}⌉</div><div class="r">${fmtN(need)}</div>
+        <div class="k">Incoming (open POs)</div><div class="f">${x.incoming > 0 ? esc(x.po_suppliers || 'PO') : 'none'}</div><div class="r">${fmtN(x.incoming)}</div>
+        <div class="k tot">Order quantity</div><div class="f tot">max(0, ${fmtN(need)} − ${fmtN(x.current_stock)} − ${fmtN(x.incoming)})</div><div class="r tot">${fmtN(aOrder(x))}</div>
+      </div>
+      ${flags.includes('mismatch')
+        ? `<div class="xcheck bad"><div class="xh">${IC.warn}Stock changed outside orders and purchases: ${vd.adjusted > 0 ? '+' : '−'}${fmtN(Math.abs(vd.adjusted))} units since purchase</div></div>`
+        : `<div class="xcheck"><div class="xh">${IC.check}Only orders and purchases changed the stock since purchase</div></div>`}
+      <div style="font-size:11px;color:var(--tx3);margin-top:6px">From Veeqo directly</div>` : `
       <div class="calc">
         <div class="k">Last purchase</div><div class="f">${fmtD(x.purchase_date)}${x.purchase_qty != null ? ' · received ' + fmtN(x.purchase_qty) : ''}</div><div class="r">stock ${fmtN(x.stock_after_purchase)}</div>
         <div class="k">Last order after it</div><div class="f">${x.last_order_date ? fmtD(x.last_order_date) : 'no orders since purchase'}</div><div class="r">stock ${fmtN(x.current_stock)}</div>
@@ -2136,6 +2235,7 @@
             daily_rate: n.daily_rate, days_left: n.days_left, need_25: n.need_25, incoming: n.incoming, allocated_qty: n.allocated_qty,
             flags: n.flags || [], watch_week: n.watch_week ?? null, po_expected: n.po_expected, po_suppliers: n.po_suppliers,
             urgency: n.urgency, report_cost: n.report_cost, cycle_id: n.cycle_id, source: 'report', uploaded_at: now,
+            sales_mix: n.sales_mix ?? null, veeqo_detail: n.veeqo_detail ?? null,
             // the Basket quantity becomes the new recommendation; cases no longer match it, so they're cleared
             order_qty: n.order_qty, order_cases: null, case_price: null,
           };
@@ -2379,6 +2479,7 @@
     drop: (e, key) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove('drag'); if (e.dataTransfer.files.length) takeFiles(e.dataTransfer.files, key); },
     pick: (input, key) => { if (input.files.length) takeFiles(input.files, key); input.value = ''; },
     clearSlot: key => { delete S.files[key]; renderSlots(); },
+    vqRun,
     goBasket: () => { if (typeof window.loadModule === 'function') window.loadModule('basket'); },
   };
 
