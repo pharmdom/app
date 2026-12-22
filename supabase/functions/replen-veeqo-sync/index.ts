@@ -73,8 +73,8 @@ Deno.serve(async (req) => {
         (supBy[k] = supBy[k] || new Set()).add(l.supplier_name);
       }
       let i = job.done; const out: any[] = [];
-      while (i < items.length && (out.length === 0 || Date.now() - t0 < 45000)) {
-        const it = items[i]; const k = norm(it.sku);
+      const one = async (it: any): Promise<any> => {
+        const k = norm(it.sku);
         // product: live stock, tags, title, image, cost
         let prod: any = null, sel: any = null;
         if (it.product_id) { try { prod = (await get(`/products/${it.product_id}`)).data; } catch(_) { prod = null; } }
@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
         const image = prod?.main_image_src || prod?.images?.[0]?.src || sel?.image_url || null;
         const live = sel ? (sel.stock_entries || []).reduce((t: number, e: any) => t + (Number(e.physical_stock_level) || 0), 0) : null;
         const cost = it.cost != null ? it.cost : (sel?.cost_price != null ? Number(sel.cost_price) : null);
-        if (clearance) { out.push({ sku: it.sku, line: { sku: it.sku, excluded: 'clearance', name } }); i++; continue; }
+        if (clearance) return { sku: it.sku, line: { sku: it.sku, excluded: 'clearance', name } };
         // stock history back to the last purchase received
         const sid = sel?.id || it.sellable_id; const hist: any[] = []; let rec: any = null;
         for (let pg = 1; pg <= 80 && !rec; pg++) {
@@ -129,7 +129,7 @@ Deno.serve(async (req) => {
         if (incoming > 0) flags.push('incoming');
         if (overdueBy[k]) flags.push('po_overdue');
         const urgency = (cur <= 0 || (daysLeft != null && daysLeft < 7)) ? 'C' : order > 0 ? 'R' : 'O';
-        out.push({ sku: it.sku, line: {
+        return { sku: it.sku, line: {
           sku: it.sku, ean: it.sku, name, image_url: image,
           purchase_date: pd.toISOString(), purchase_qty: rec ? Number(rec.quantity) || it.qty : it.qty, stock_after_purchase: s0,
           last_order_date: lastOrder, current_stock: cur,
@@ -139,8 +139,13 @@ Deno.serve(async (req) => {
           urgency, report_cost: cost, cost_price: cost,
           sales_mix: Object.keys(mix).length ? mix : null,
           _calendar_days: calDays, _adjusted: adj, _stock_found: !!rec,
-        } });
-        i++;
+        } };
+      };
+      // 3 products at a time; stop starting new ones after ~40s so the step finishes well inside the limits
+      while (i < items.length && (out.length === 0 || Date.now() - t0 < 40000)) {
+        const batch = items.slice(i, i + 3);
+        out.push(...await Promise.all(batch.map(one)));
+        i += batch.length;
       }
       if (out.length) { const { error: e2 } = await sb.from('test_replen2_vq_lines').upsert(out.map(o => ({ job_id: job.id, sku: o.sku, line: o.line })), { onConflict: 'job_id,sku' }); if (e2) throw e2; }
       const finished = i >= items.length;
