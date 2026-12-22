@@ -1406,6 +1406,9 @@
     S.cycle = cyc || null;
     S.rows = rows.map(r => ({ ...r, flags: r.flags || [] }));
     S.bySku = {}; S.rows.forEach(r => S.bySku[r.sku] = r);
+    // saved cover days: the cycle's "Cover all lines" pick, and any line set on its own
+    S.aDays = (cyc && Number(cyc.cover_days)) || COVER_DAYS;
+    S.aDaysBy = {}; S.rows.forEach(r => { const d = Number(r.cover_days); if (d && d !== S.aDays) S.aDaysBy[r.sku] = d; });
     S.notes = {}; notes.forEach(n => (S.notes[n.sku] = S.notes[n.sku] || []).push(n));
     S.watch = watch;
     S.pos = cyc ? await fetchAll('test_replen2_po_lines', '*', q => q.eq('cycle_id', cyc.id).order('expected_date', { ascending:true })) : [];
@@ -2335,8 +2338,28 @@
 
   /* ───────── public API (for inline handlers) ───────── */
   window.rp2 = {
-    setADays: v => { S.aDays = +v || COVER_DAYS; S.aDaysBy = {}; renderAlloc(); const n = S.rows.filter(x => x.action === 'alloc').length; toast(`All ${n} Allocate line${n === 1 ? '' : 's'} now cover ${S.aDays} days`, 'ok'); },
-    setLineDays: (sku, v) => { const d = +v || COVER_DAYS; if (d === S.aDays) delete S.aDaysBy[sku]; else S.aDaysBy[sku] = d; renderAlloc(); toast(`This line now covers ${d} days`, 'ok'); },
+    setADays: async v => {
+      const d = +v || COVER_DAYS, own = Object.keys(S.aDaysBy);
+      S.aDays = d; S.aDaysBy = {}; own.forEach(k => { if (S.bySku[k]) S.bySku[k].cover_days = null; });
+      renderAlloc();
+      const n = S.rows.filter(x => x.action === 'alloc').length;
+      try {
+        const jobs = [];
+        if (S.cycle) { S.cycle.cover_days = d; jobs.push(sb.from('test_replen2_cycles').update({ cover_days: d }).eq('id', S.cycle.id)); }
+        if (own.length) jobs.push(sb.from('test_replen2_skus').update({ cover_days: null }).in('sku', own));
+        const res = await Promise.all(jobs); const err = res.find(r => r && r.error); if (err) throw err.error;
+        toast(`All ${n} Allocate line${n === 1 ? '' : 's'} now cover ${d} days`, 'ok');
+      } catch(e) { console.error(e); toast('Couldn\'t save the cover days — try again', 'err'); }
+    },
+    setLineDays: async (sku, v) => {
+      const d = +v || COVER_DAYS, own = d === S.aDays ? null : d;
+      if (own) S.aDaysBy[sku] = own; else delete S.aDaysBy[sku];
+      if (S.bySku[sku]) S.bySku[sku].cover_days = own;
+      renderAlloc();
+      const { error } = await sb.from('test_replen2_skus').update({ cover_days: own }).eq('sku', sku);
+      if (error) { console.error(error); toast('Couldn\'t save this line\'s cover days — try again', 'err'); return; }
+      toast(`This line now covers ${d} days`, 'ok');
+    },
     cardTab: k => { S.cardTab = k; document.querySelectorAll('#rp2Card .ctab').forEach(b => b.classList.toggle('on', b.dataset.k === k)); document.querySelectorAll('#rp2Card .cpane').forEach(b => b.classList.toggle('on', b.dataset.k === k)); },
     notesToggle: sku => { S.notesOpen = S.notesOpen || {}; S.notesOpen[sku] = !S.notesOpen[sku]; renderAll(); },
     aNav, aView: sku => { S.aPreview = sku || null; S.aTab = 'ov'; renderAlloc(); }, aMode: m => { S.aMode = m; S.aPreview = null; renderAlloc(); }, aTab: t => { S.aTab = t; renderAlloc(); }, quickBasket,
