@@ -1110,6 +1110,21 @@
 .dl-flag.on.price  { background: #fef3c7; border-color: #fde68a; color: #b45309; }
 .dl-flag.on.nosup  { background: #ede9fe; border-color: #ddd6fe; color: #6d28d9; }
 .dl-flag.on .n { color: inherit; opacity: .75; }
+.dl-flag.on.spendlow  { background: #fff7ed; border-color: #fed7aa; color: #c2410c; }
+.dl-flag.on.spendappr { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+/* Line value tags on To purchase cards, and the approval box in the drawer */
+.cb-spend { display: inline-flex; align-self: flex-start; width: max-content; max-width: 100%; align-items: center; gap: 4px; margin-top: 5px; font-size: 10.5px; font-weight: 700; padding: 2px 7px 2px 6px; border-radius: 99px; white-space: nowrap; }
+.cb-spend svg { width: 11px; height: 11px; }
+.cb-spend.low  { background: #fff7ed; color: #c2410c; }
+.cb-spend.appr { background: #fef2f2; color: #b91c1c; }
+.cb-spend.ok   { background: #f0fdf4; color: #15803d; }
+.cb-spend-box { border: 1px solid #fecaca; background: #fff8f8; border-radius: 12px; padding: 12px 14px; }
+.cb-spend-box .h { display: flex; align-items: center; gap: 6px; color: #b91c1c; font-size: 13px; }
+.cb-spend-box .h svg { width: 15px; height: 15px; }
+.cb-spend-box p { margin: 6px 0 10px; font-size: 12.5px; color: #475569; line-height: 1.5; }
+.cb-spend-box .cb-btn svg { width: 13px; height: 13px; }
+.cb-spend-done { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 8px 11px; border-radius: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #15803d; font-size: 12px; }
+.cb-spend-done svg { width: 14px; height: 14px; flex-shrink: 0; }
 /* period */
 .dl-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
 .dl-chip { font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 999px; border: 1.5px solid #e2e8f0; color: #475569; background: #fff; cursor: pointer; font-family: inherit; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
@@ -2276,7 +2291,7 @@ function _debounce(fn, wait) {
     const from = pageIndex*CB_PAGE_SIZE, to = from+CB_PAGE_SIZE-1;
                const cols = _cbTab==='purchased'
       ? 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,qty_purchased,case_price,order_cases,approved,purchased,created_at,purchased_at,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)'
-      : 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,case_price,order_cases,approved,purchased,created_at,basket_added_at,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)';
+      : 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,case_price,order_cases,approved,purchased,created_at,basket_added_at,order_submitted,spend_approved_by,spend_approved_at,spend_approved_total,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)';
    let query = _cbApplySourcingFilters(sb.from('sourcing').select(cols));
     const orderField = _cbTab==='purchased' ? 'purchased_at' : 'basket_added_at';
     query = query.order(orderField, { ascending:false, nullsFirst:false }).range(from, to);
@@ -2306,7 +2321,7 @@ async function _cbFetchReplPage(pageIndex) {
     let done = true;
     const rows = await _cbReplFromLive(async (q, t) => {
       // Test table: only lines the Test page's Stage 2 put in the Basket (not its copied history)
-      const res = await _cbApplyReplFilters((t === CB_REPL_TEST ? q.select('sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note').contains('flags', ['q_yes']) : q.select('sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note')))
+      const res = await _cbApplyReplFilters((t === CB_REPL_TEST ? q.select('sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note,spend_approved_by,spend_approved_at,spend_approved_total').contains('flags', ['q_yes']) : q.select('sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note,spend_approved_by,spend_approved_at,spend_approved_total')))
         .order(orderField, { ascending:false, nullsFirst:false }).range(from, to);
       if (!res.error && (res.data||[]).length >= CB_PAGE_SIZE) done = false;
       return res;
@@ -3106,6 +3121,24 @@ function _renderDrawerActions(type, p, isPurchased, isInquire) {
           Order Submitted
         </label>
       </div>`;
+    } else if (_cbNeedsSpendOK(type, p)) {
+      // £1,500 or more, not approved for this total: approve first; Purchased / Order submitted show once approved
+      const t = _cbLineTotal(type, p), again = !isNaN(parseFloat(p.spend_approved_total));
+      const keepSub = !!p.order_submitted;   // already submitted before: left as it is
+      html = `<div class="cb-action-section">
+        <div class="cb-spend-box">
+          <div class="h">${_CB_SPEND_IC.appr}<b>Approval required</b></div>
+          <p>This line comes to <b>${fmtGBP(t)}</b> — £1,500 or more${again ? `, and it's gone up since it was approved at ${fmtGBP(parseFloat(p.spend_approved_total))}` : ''}. Approve it to submit the order or mark it purchased.</p>
+          <div class="cb-action-row"><button class="cb-btn cb-btn-green" onclick="window.cbSpendApprove()">${_CB_SPEND_IC.ok}Approve ${fmtGBP(t)}</button>
+          ${type==='nl' ? `<button class="cb-btn cb-btn-yellow" onclick="window.cbMarkNLInquire('${escA(p.opportunity_id)}')">Inquire</button>` : `<button class="cb-btn cb-btn-yellow" onclick="window.cbMarkReplInquire('${escA(p.sku)}')">Inquire</button><button class="cb-btn cb-btn-red" onclick="window.cbRemoveRepl('${escA(p.sku)}')">Remove</button>`}</div>
+        </div>
+      </div>${keepSub ? `
+      <div class="cb-action-section">
+        <label class="cb-order-submitted-toggle">
+          <input type="checkbox" checked onchange="window.cbToggleOrderSubmitted(this.checked)">
+          Order Submitted
+        </label>
+      </div>` : ''}`;
     } else if (type==='nl') {
       html = `<div class="cb-action-section">
         <div class="cb-action-label">Actions</div>
@@ -3149,10 +3182,27 @@ function _renderDrawerActions(type, p, isPurchased, isInquire) {
         </label>
       </div>`;
     }
+ if (!isPurchased && !isInquire && !_cbNeedsSpendOK(type, p) && _cbLineTotal(type, p) >= CB_SPEND_HIGH && p.spend_approved_by)
+      html = `<div class="cb-spend-done">${_CB_SPEND_IC.ok}Approved by <b>${escH(p.spend_approved_by)}</b>${p.spend_approved_at ? ' · ' + new Date(p.spend_approved_at).toLocaleDateString('en-GB', { day:'numeric', month:'short' }) : ''} for ${fmtGBP(parseFloat(p.spend_approved_total))}</div>` + html;
  document.getElementById('cbDrawerActions').innerHTML = html;
   }
 
 
+window.cbSpendApprove = async function() {
+  if (!_drawerItem) return;
+  const { type, data: p } = _drawerItem;
+  const who = _cbCurrentUserName();
+  if (!who) { _cbToast('Unable to identify current user', 'error'); return; }
+  const patch = { spend_approved_by: who, spend_approved_at: new Date().toISOString(), spend_approved_total: Math.round(_cbLineTotal(type, p) * 100) / 100 };
+  try {
+    if (type === 'repl') await _cbReplUpdate(p.sku, patch);
+    else { const { error } = await sb.from('sourcing').update(patch).eq('opportunity_id', p.opportunity_id); if (error) throw error; }
+    Object.assign(p, patch);
+    _cbToast('Approved — it can now be submitted or purchased', 'success');
+    _renderCbDrawer();
+    window.renderCentralBasket(true);
+  } catch(e) { console.error(e); _cbToast('Could not save the approval', 'error'); }
+};
 window.cbToggleOrderSubmitted = async function(checked) {
   if (!_drawerItem) return;
   const { type, data: p } = _drawerItem;
@@ -3430,7 +3480,7 @@ if (_drawerItem) { _drawerItem.data.order_qty=qty; _renderCbDrawer(); }
     return 'SRC-' + String((lastNum||0) + 1).padStart(6,'0');
   }
   /* ── REPLENISHMENT: recognise existing SKUs (reorders) ── */
-  const CB_REPL_COLS = 'sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note,last_purchased_at,last_purchased_supplier';
+  const CB_REPL_COLS = 'sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,image_url,supplier_name,action,actioned_at,uploaded_at,basket_added_at,order_submitted,note,last_purchased_at,last_purchased_supplier,spend_approved_by,spend_approved_at,spend_approved_total';
   let _cbReplMatch = null;
   let _cbReplLookupTimer = null;
   let _cbReplLookupSeq = 0;
@@ -3533,7 +3583,7 @@ if (_drawerItem) { _drawerItem.data.order_qty=qty; _renderCbDrawer(); }
   };
 
   /* ── NEW LINE: recognise an EAN already in Sourcing / Replenishments ── */
-  const CB_NL_COLS = 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,qty_purchased,case_price,order_cases,approved,purchased,inquire,created_at,purchased_at,basket_added_at,last_updated,order_submitted,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)';
+  const CB_NL_COLS = 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,qty_purchased,case_price,order_cases,approved,purchased,inquire,created_at,purchased_at,basket_added_at,last_updated,order_submitted,spend_approved_by,spend_approved_at,spend_approved_total,asins,vat_rate,map_recommended,pack_of,parcel_size,sales_volume,sourcing_approvals(status)';
   let _cbNLMatch = null, _cbNLReplMatch = null;
   let _cbNLLookupTimer = null, _cbNLLookupSeq = 0;
 
@@ -3975,6 +4025,28 @@ function _avatar(imgUrl, name, cls) {
   }
 
 
+// ── Line value: £250 or less → "Spend more"; £1,500 or more → needs approving before Order submitted / Purchased.
+//    Totals are before discount, like everywhere else in the Basket. A higher total than the one approved needs approving again.
+const CB_SPEND_LOW = 250, CB_SPEND_HIGH = 1500;
+function _cbLineTotal(type, p) {
+  if (type === 'nl') { const c = parseFloat(p.cost_of_unit); return isNaN(c) ? 0 : c * (parseFloat(p.unit_quantity) || 0); }
+  return _cbReplDisplayCost(p) * (parseInt(p.order_qty) || 0);
+}
+function _cbSpendApproved(p, total) { const a = parseFloat(p.spend_approved_total); return !isNaN(a) && a >= total - 0.005; }
+function _cbNeedsSpendOK(type, p) { const t = _cbLineTotal(type, p); return t >= CB_SPEND_HIGH && !_cbSpendApproved(p, t); }
+function _cbSpendTag(type, p, total) {
+  if (total >= CB_SPEND_HIGH) {
+    if (_cbSpendApproved(p, total)) return `<span class="cb-spend ok" title="Approved by ${escH(p.spend_approved_by || '—')}${p.spend_approved_at ? ' · ' + new Date(p.spend_approved_at).toLocaleDateString('en-GB', { day:'numeric', month:'short' }) : ''}">${_CB_SPEND_IC.ok}Approved</span>`;
+    return `<span class="cb-spend appr" title="Line total ${fmtGBP(total)} — £1,500 or more, needs approval before it's submitted or purchased">${_CB_SPEND_IC.appr}Approval required</span>`;
+  }
+  if (total > 0 && total <= CB_SPEND_LOW) return `<span class="cb-spend low" title="Line total ${fmtGBP(total)} — £250 or less, consider adding more">${_CB_SPEND_IC.low}Spend more</span>`;
+  return '';
+}
+const _CB_SPEND_IC = {
+  low:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
+  appr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  ok:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
+};
 // ── Product tile: picture on top (blue = new line, purple = replenishment, shown by the corner fold),
 //    name, then days in basket · units and the line total. Green tick on the picture = order submitted.
 function _cbTile(o) {
@@ -3997,6 +4069,7 @@ function _cbTile(o) {
       <div class="cb-tile-body">
         <div class="cb-card-name" title="${escH(cbNiceName(o.name||''))}">${o.test?'<span class="cb-test-tag" title="From the Test page — not counted in any totals">Test</span>':''}${escH(cbNiceName(o.name||'—'))}</div>
         <div class="cb-tile-foot"><span class="m">${bits.join('<span class="sep">·</span>')}</span>${o.total>0?`<b>${fmtGBP(o.total)}</b>`:''}</div>
+        ${o.spend || ''}
       </div>
     </div>`;
   }
@@ -4007,6 +4080,7 @@ function _nlCard(p,isPurchased,isInquire) {
     const poAble = !isPurchased && !isInquire && _cbPoEligible(p); const poKey = _cbPoKey('nl', p); const poOn = poAble && _cbPoSel.has(poKey);
     return _cbTile({ kind:'nl', name:p.product_name, img:p.image_url||'', added:p.basket_added_at||p.last_updated||p.created_at,
       isPurchased, isInquire, submitted:!!p.order_submitted, qty, qtyTxt:fmtVal(qty), total, poAble, poKey, poOn,
+      spend: !isPurchased && !isInquire ? _cbSpendTag('nl', p, total) : '',
       open:`window.openCbDrawer('nl','${_safeJson(p)}')` });
   }
 
@@ -4016,6 +4090,7 @@ function _replCard(p,isPurchased,isInquire) {
     const poAble = !isPurchased && !isInquire && _cbPoEligible(p); const poKey = _cbPoKey('repl', p); const poOn = poAble && _cbPoSel.has(poKey);
     return _cbTile({ kind:'repl', name:p.name, img:p.image_url||'', added:p.basket_added_at, test:_cbIsTest(p),
       isPurchased, isInquire, submitted:!!p.order_submitted, qty, qtyTxt:qty.toLocaleString(), total, poAble, poKey, poOn,
+      spend: !isPurchased && !isInquire ? _cbSpendTag('repl', p, total) : '',
       open:`window.openCbDrawer('repl','${_safeJson(p)}')` });
   }
 
@@ -4274,6 +4349,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
    One visual popup per tab. Every option combines; the dark footer shows the live result. */
   const DL_SVG = (d, extra) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${extra||''}>${d}</svg>`;
   const DL_IC = {
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
     cart:    '<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>',
     inquire: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
     receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/>',
@@ -4346,7 +4422,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
   }
 
   /* ── DATA ── */
-  const DL_NL_COLS   = 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,case_price,order_cases,created_at,basket_added_at,last_updated,order_submitted,sourcing_approvals(status)';
+  const DL_NL_COLS   = 'opportunity_id,product_name,supplier_name,code,cost_of_unit,unit_quantity:qty_approved,case_price,order_cases,created_at,basket_added_at,last_updated,order_submitted,spend_approved_by,spend_approved_at,spend_approved_total,sourcing_approvals(status)';
   const DL_REPL_COLS = 'sku,name,ean,order_qty,cost_price,original_cost_price,case_price,order_cases,days_left,urgency,supplier_name,basket_added_at,actioned_at,order_submitted';
   const dlNotRejected = p => !(p.sourcing_approvals||[]).some(a => a.status === 'rejected');
 
@@ -4366,7 +4442,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
           q = mode === 'tobuy' ? q.or('inquire.eq.false,inquire.is.null') : q.eq('inquire', true);
           return q.order('basket_added_at', { ascending:false, nullsFirst:false });
         }),
-        _cbReplFromLive(q => q.select(DL_REPL_COLS).eq('action', mode === 'tobuy' ? 'basket' : 'inquire').range(0, 4999)),
+        _cbReplFromLive(q => q.select(DL_REPL_COLS + ',spend_approved_by,spend_approved_at,spend_approved_total').eq('action', mode === 'tobuy' ? 'basket' : 'inquire').range(0, 4999)),
       ]);
     }
     nl = nl.filter(dlNotRejected);
@@ -4398,6 +4474,8 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
         added, purchasedAt: isNL ? p.purchased_at : p.actioned_at,
         ageDays: added ? Math.max(0, Math.floor((now - new Date(added).getTime()) / 864e5)) : null,
         submitted: !!p.order_submitted,
+        spendLow: mode === 'tobuy' && qty * cost > 0 && qty * cost <= CB_SPEND_LOW,
+        spendAppr: mode === 'tobuy' && _cbNeedsSpendOK(kind, isNL ? p : { ...p, order_qty: qty }),
         daysLeft: isNaN(dl) ? null : dl,
         urgent: !isNL && (p.urgency === 'C' || (!isNaN(dl) && p.urgency && dl < 7)),
         priceChanged: !!trend.color || (!isNL && oc > 0 && cp > 0 && Math.abs(oc - cp) > 0.0001),
@@ -4482,6 +4560,8 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
       if (s.flags.has('urgent') && !it.urgent) return false;
       if (s.flags.has('price') && !it.priceChanged) return false;
       if (s.flags.has('nosup') && it.supplier) return false;
+      if (s.flags.has('spendlow') && !it.spendLow) return false;
+      if (s.flags.has('spendappr') && !it.spendAppr) return false;
     }
     return true;
   }
@@ -4746,6 +4826,13 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
         <input type="range" min="0" max="${n}" step="1" value="${a}" oninput="window.dlAge(this)" onchange="window.dlRangeDone()" aria-label="${title}"></div>
       <div class="dl-ticks">${DL_AGE_STOPS.map(d => `<span>${d === 0 ? 'Any' : d === 30 ? '30d+' : d + 'd'}</span>`).join('')}</div>`;
   }
+  // Line value: Spend more (£250 or less) · Approval required (£1,500 or more, not approved yet)
+  function dlSpendHTML() {
+    const base = dlBase();
+    const f = [['spendlow', 'trend', 'Spend more · £250 or less', i => i.spendLow], ['spendappr', 'shield', 'Approval required · £1,500+', i => i.spendAppr]];
+    return `<div class="dl-st">${dlI('pound')}Line value</div><div class="dl-flags">` + f.map(([k, ic, l, fn]) =>
+      `<button type="button" class="dl-flag ${k}${_dl.flags.has(k) ? ' on' : ''}" onclick="window.dlFlag('${k}')">${dlI(ic)}${l}<span class="n">${base.filter(fn).length}</span></button>`).join('') + `</div>`;
+  }
   function dlFlagsHTML() {
     const base = dlBase();
     const f = [['urgent', 'flame', 'Urgent · low stock', i => i.urgent], ['price', 'trend', 'Price changed', i => i.priceChanged], ['nosup', 'nosup', 'No supplier yet', i => !i.supplier]];
@@ -4801,7 +4888,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
       h2 += `<div class="dl-sec"><div class="dl-st">${dlI('send')}Order submitted?</div>${dlSeg('submitted', [['any', 'Any'], ['yes', 'Submitted'], ['no', 'Not yet']])}</div>`;
     }
     if (s.mode !== 'inquire') h2 += `<div class="dl-sec">${dlRangeHTML('units', 'uStops', 'box', 'Units per line', v => dlNum(v))}</div><div class="dl-sec">${dlRangeHTML('totals', 'tStops', 'pound', 'Line total', v => dlGBP0(v))}</div>`;
-    if (s.mode === 'tobuy') h2 += `<div class="dl-sec">${dlFlagsHTML()}</div>`;
+    if (s.mode === 'tobuy') h2 += `<div class="dl-sec">${dlFlagsHTML()}</div><div class="dl-sec">${dlSpendHTML()}</div>`;
     const tab = _cbfTab === 'lines' ? 'lines' : 'when';
     const n1 = (_cbDateRange ? 1 : 0) + (s.mode !== 'purchased' && s.age > 0 ? 1 : 0), n2 = Math.max(0, dlActiveN(s) - (s.mode !== 'purchased' && s.age > 0 ? 1 : 0));
     const tabs = `<div class="cbf-tabs" role="tablist">
@@ -4956,7 +5043,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
     if (s.mode !== 'purchased' && s.age > 0) parts.push((s.mode === 'tobuy' ? 'In basket over ' : 'Waiting over ') + DL_AGE_STOPS[s.age] + ' days');
     if (s.mode !== 'inquire' && dlRangeOn(s.units, s.uStops)) parts.push(`Units ${dlNum(s.uStops[s.units[0]])}–${dlNum(s.uStops[s.units[1]])}`);
     if (s.mode !== 'inquire' && dlRangeOn(s.totals, s.tStops)) parts.push(`Line total ${dlGBP0(s.tStops[s.totals[0]])}–${dlGBP0(s.tStops[s.totals[1]])}`);
-    if (s.flags.has('urgent')) parts.push('Urgent'); if (s.flags.has('price')) parts.push('Price changed'); if (s.flags.has('nosup')) parts.push('No supplier yet');
+    if (s.flags.has('urgent')) parts.push('Urgent'); if (s.flags.has('price')) parts.push('Price changed'); if (s.flags.has('nosup')) parts.push('No supplier yet'); if (s.flags.has('spendlow')) parts.push('Spend more (£250 or less)'); if (s.flags.has('spendappr')) parts.push('Approval required (£1,500+)');
     return parts;
   }
   const dlFileBase = () => ({ tobuy: 'to-purchase', inquire: 'inquire', purchased: 'purchased' }[_dl.mode]) + '-' + dlYmd(new Date());
