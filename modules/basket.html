@@ -2395,6 +2395,12 @@ if (wantRepl) {
     if (a < 1000) return fmtGBP(v);
     return '£' + (a >= 1e6 ? (v / 1e6).toFixed(2) + 'm' : (v / 1e3).toFixed(2) + 'k');
   }
+  // Quoted MOQ, short: £1,200 → £1.2k · £2,000 → £2k · £2,250 → £2.25k · under £1,000 → whole pounds
+  function _cbMoqK(v) {
+    v = +v || 0;
+    if (v < 1000) return '£' + Math.round(v).toLocaleString('en-GB');
+    return '£' + parseFloat((v / 1e3).toFixed(2)) + 'k';
+  }
   // Order-submitted figures: value and lines, overall and per supplier
   function _cbSubmittedOf(rows) {
     const by = {}; let v = 0, n = 0;
@@ -3844,7 +3850,7 @@ const supObj = _cbSupplierList.find(s=>s.name===sup);
           </div>
           ${supMoq>0 ? `<div>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;">
-              <span style="font-size:9.5px;color:#94a3b8;">MOQ ${fmtGBP(supMoq)} · ${fmtGBP(supVal)}</span>
+              <span style="font-size:9.5px;color:#94a3b8;">MOQ ${_cbMoqK(supMoq)} · ${fmtGBP(supVal)}</span>
               <span class="cb-moq-right">${_cbSlaChip(sup)}<span style="font-size:9.5px;font-weight:700;color:${moqMet?'#15803d':'#92400e'};">${moqMet?'✓ Met':moqPct+'%'}</span></span>
             </div>
             <div class="cb-kanban-moq-track"><div class="cb-kanban-moq-fill" style="width:${moqPct}%;background:${moqMet?'#22c55e':'#f59e0b'};"></div></div>
