@@ -1542,29 +1542,25 @@ function monthLabel(d) {
     } catch (e) { console.warn('CB budget delete:', e); _cbToast('Failed to remove budget', 'error'); }
   };
 
-  /* ── SUPPLIER DELIVERY TIMES (SLA) ──
-     From Veeqo purchase orders (PO date → received date), refreshed every Sunday 5pm UK by supplier-sla-refresh. */
+  /* ── SUPPLIER DELIVERY TIMES ──
+     Each supplier's "Delivers in" (working days), set on the Suppliers page. */
   let _cbSla = {}, _cbSlaLoaded = false;
   const _CB_TRUCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 9h4l3 3.5V16h-7"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg>';
   async function _cbLoadSla() {
     try {
-      const { data, error } = await sb.from('supplier_sla').select('supplier,median_days,p25_days,p75_days,po_count,recent_median,recent_count,last_received,computed_at');
+      const { data, error } = await sb.from('suppliers').select('name,delivery_days');
       if (error) throw error;
-      _cbSla = {}; (data || []).forEach(r => { _cbSla[String(r.supplier).toLowerCase()] = r; });
+      _cbSla = {}; (data || []).forEach(r => { const d = parseFloat(r.delivery_days); if (r.name && !isNaN(d)) _cbSla[String(r.name).toLowerCase()] = { days: d }; });
       _cbSlaLoaded = true;
       document.querySelectorAll('[data-sla-sup]').forEach(el => { el.outerHTML = _cbSlaChip(el.dataset.slaSup); });
       if (document.getElementById('cbInsightsOverlay')?.classList.contains('open')) (_cbInsTab === 'budget' ? _cbLoadInsBudget(true) : _cbLoadInsSubmitted());
-    } catch (e) { console.warn('CB supplier SLA:', e); }
+    } catch (e) { console.warn('CB supplier delivery times:', e); }
   }
   const _cbSlaOf = sup => sup ? _cbSla[String(sup).toLowerCase()] || null : null;
   const _cbDaysTxt = v => { const n = Math.round(v * 2) / 2; return (Number.isInteger(n) ? n : n.toFixed(1)) + 'd'; };
-  // slower lately: the last 90 days' typical time is clearly above the usual one
-  const _cbSlaSlower = r => r && r.recent_count >= 3 && r.recent_median != null && r.recent_median >= r.median_days + 2;
   function _cbSlaTip(r, sup) {
-    if (!r) return `${sup}: no delivery history in Veeqo yet`;
-    const rng = r.p25_days != null ? ` (usually ${Math.round(r.p25_days)}–${Math.round(r.p75_days)})` : '';
-    const rec = r.recent_count ? ` · last 90 days: ${_cbDaysTxt(r.recent_median).replace('d', '')} working days over ${r.recent_count} PO${r.recent_count !== 1 ? 's' : ''}` : '';
-    return `${sup} usually delivers in ${_cbDaysTxt(r.median_days).replace('d', '')} working day${r.median_days === 1 ? '' : 's'}${rng} · from ${r.po_count} PO${r.po_count !== 1 ? 's' : ''} in Veeqo${rec}${_cbSlaSlower(r) ? ' — slower lately' : ''} · updated ${new Date(r.computed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+    if (!r) return `${sup}: no delivery time set — add it on the Suppliers page`;
+    return `${sup} delivers in about ${_cbDaysTxt(r.days).replace('d', '')} working day${r.days === 1 ? '' : 's'} (set on the Suppliers page)`;
   }
   // small delivery-time chip for a supplier column header
   function _cbSlaChip(sup) {
@@ -1572,13 +1568,13 @@ function monthLabel(d) {
     if (!_cbSlaLoaded) return `<span data-sla-sup="${escA(sup)}"></span>`;
     const r = _cbSlaOf(sup);
     if (!r) return `<span class="cb-sla none" title="${escA(_cbSlaTip(null, sup))}">${_CB_TRUCK}—</span>`;
-    return `<span class="cb-sla${_cbSlaSlower(r) ? ' slow' : ''}" title="${escA(_cbSlaTip(r, sup))}">${_CB_TRUCK}${_cbDaysTxt(r.median_days)}</span>`;
+    return `<span class="cb-sla" title="${escA(_cbSlaTip(r, sup))}">${_CB_TRUCK}${_cbDaysTxt(r.days)}</span>`;
   }
   // delivery-time cell for the Insights tables
   function _cbSlaCell(sup) {
     const r = _cbSlaOf(sup);
     if (!r) return `<span class="cbi-sla none" title="${escA(_cbSlaTip(null, sup || 'No supplier'))}">—</span>`;
-    return `<span class="cbi-sla${_cbSlaSlower(r) ? ' slow' : ''}" title="${escA(_cbSlaTip(r, sup))}">${_cbDaysTxt(r.median_days)}${_cbSlaSlower(r) ? ' <em>↑</em>' : ''}</span>`;
+    return `<span class="cbi-sla" title="${escA(_cbSlaTip(r, sup))}">${_cbDaysTxt(r.days)}</span>`;
   }
 
   /* ── INSIGHTS: Budget (opens first) | Order submitted ── */
@@ -1717,10 +1713,10 @@ function monthLabel(d) {
   function _insSupSec(items, prevItems, lbl, spent, what) {
     const bySup = _bySup(items), prevSup = _bySup(prevItems);
     const sups = Object.entries(bySup).sort((a, b) => b[1] - a[1]);
-    return `<div class="cbi-sec">${_insH('By supplier', `<p>Each supplier's share of ${what}'s spend. The arrow figure compares it with the same supplier in ${lbl.tip}.</p><p><b>Delivers</b> is the supplier's typical working days (Mon–Fri, weekends not counted) from purchase order to delivery, from Veeqo (updated every Sunday). An ↑ means slower than usual lately.</p>`)}
+    return `<div class="cbi-sec">${_insH('By supplier', `<p>Each supplier's share of ${what}'s spend. The arrow figure compares it with the same supplier in ${lbl.tip}.</p><p><b>Delivers</b> is how many working days (Mon–Fri) the supplier usually takes to deliver, as set on the Suppliers page.</p>`)}
       ${sups.length ? (() => {
         const half = Math.ceil(sups.length / 2);
-        const head = `<div class="cbi-sup cbi-sup-h"><span>Supplier</span><span>Share of spend</span><span class="r">Spent</span><span class="r">%</span><span class="r">vs ${escH(lbl.short)}</span><span class="r" title="Typical working days (Mon–Fri) from purchase order to delivery, from Veeqo">Delivers</span></div>`;
+        const head = `<div class="cbi-sup cbi-sup-h"><span>Supplier</span><span>Share of spend</span><span class="r">Spent</span><span class="r">%</span><span class="r">vs ${escH(lbl.short)}</span><span class="r" title="Working days (Mon–Fri) to deliver, set on the Suppliers page">Delivers</span></div>`;
         const row = ([k, v]) => `<div class="cbi-sup" title="${escH(k || 'No supplier')}: ${fmtGBP(v)}"><b>${escH(_first(k))}</b>${_insBar(v / (spent || 1) * 100, '#2563eb')}<span class="num strong r">${_cbK2(v)}</span><span class="mut r">${Math.round(v / (spent || 1) * 100)}%</span><span class="r">${_insDelta(v, prevSup[k] || 0, lbl)}</span><span class="r">${_cbSlaCell(k)}</span></div>`;
         const col = list => list.length ? `<div class="cbi-supcol">${head}${list.map(row).join('')}</div>` : '';
         return `<div class="cbi-sups">${col(sups.slice(0, half))}${col(sups.slice(half))}</div>`;
@@ -1958,8 +1954,8 @@ function monthLabel(d) {
       ${_insStat('Suppliers fully submitted', `${full.length} of ${rows.filter(([k]) => k).length}`, full.length ? full.slice(0, 3).map(([k]) => escH(_first(k))).join(' · ') + (full.length > 3 ? ' …' : '') : 'None yet')}
     </div>
     <div class="cbi-month"><div class="cbi-track"><i style="width:${pct}%;background:#22c55e"></i></div><div class="cbi-track-lbl"><span>Submitted ${_cbK2(sub)}</span><span class="end">Not yet ${_cbK2(tot - sub)}</span></div></div>`;
-    h += `<div class="cbi-sec">${_insH('By supplier', '<p>How much of each supplier\'s lines in the To Purchase basket are marked "Order submitted", most submitted first. Suppliers with nothing submitted are faded.</p><p><b>Delivers</b> is the supplier\'s typical working days (Mon–Fri, weekends not counted) from purchase order to delivery, from Veeqo, so you can see roughly when submitted orders should arrive.</p>')}
-      ${rows.length ? `<div class="cbi-tbl cbi-subs"><div class="cbi-tr cbi-th"><span>Supplier</span><span>Submitted of basket</span><span class="r">Value</span><span class="r">Lines</span><span class="r">%</span><span class="r" title="Typical working days (Mon–Fri) from purchase order to delivery, from Veeqo">Delivers</span></div>
+    h += `<div class="cbi-sec">${_insH('By supplier', '<p>How much of each supplier\'s lines in the To Purchase basket are marked "Order submitted", most submitted first. Suppliers with nothing submitted are faded.</p><p><b>Delivers</b> is how many working days (Mon–Fri) the supplier usually takes to deliver, as set on the Suppliers page, so you can see roughly when submitted orders should arrive.</p>')}
+      ${rows.length ? `<div class="cbi-tbl cbi-subs"><div class="cbi-tr cbi-th"><span>Supplier</span><span>Submitted of basket</span><span class="r">Value</span><span class="r">Lines</span><span class="r">%</span><span class="r" title="Working days (Mon–Fri) to deliver, set on the Suppliers page">Delivers</span></div>
       ${rows.map(([k, g]) => { const p = g.tv > 0 ? g.v / g.tv * 100 : 0; return `<div class="cbi-tr${g.n ? '' : ' faded'}" title="${escH(k || 'No supplier')}: ${fmtGBP(g.v)} of ${fmtGBP(g.tv)} submitted"><span><b>${escH(_first(k))}</b></span><span>${_insBar(p, '#22c55e')}</span><span class="r num"><b class="green">${_cbK2(g.v)}</b> <span class="mut">of ${_cbK2(g.tv)}</span></span><span class="r mut">${g.n} of ${g.tn}</span><span class="r strong">${Math.round(p)}%</span><span class="r">${k ? _cbSlaCell(k) : '<span class="cbi-sla none">—</span>'}</span></div>`; }).join('')}</div>` : '<div class="cbi-empty">The To Purchase basket is empty</div>'}</div>`;
     const split = ['nl', 'rp'].map(k => { const all = items.filter(i => (i.kind === 'nl') === (k === 'nl')), s = all.filter(i => i.submitted); return { k, v: s.reduce((t, i) => t + i.total, 0), n: s.length, tv: all.reduce((t, i) => t + i.total, 0), tn: all.length }; });
     h += `<div class="cbi-sec">${_insH('New lines vs replenishments', '<p>What\'s been submitted, split by type, and how much of each type in the basket that is.</p>')}

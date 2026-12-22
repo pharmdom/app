@@ -917,6 +917,7 @@ td.sc-moq-td.zero{color:var(--text4,#94a3b8)}
 .sc-cb-kv .sc-cb-pct{color:var(--role,#1847d4)}
 .sc-cb-kv .sc-badge{font-size:10.5px}
 .sc-kpi-grid.sc-kpi-3 .sc-kpi:first-child{grid-column:1/-1}
+.sc-kpi-unit{font-size:11px;font-weight:600;color:#94a3b8;margin-left:5px;white-space:nowrap}
 .sc-cb-kv .sc-badge{white-space:nowrap}
 /* the table on screen while the next page / filter result is on its way */
 #scCatContent.sc-srv-busy .sc-tbl-outer,#scAllCatBody.sc-srv-busy .sc-allcat-table{opacity:.5;transition:opacity .15s;pointer-events:none}
@@ -995,6 +996,10 @@ td.sc-moq-td.zero{color:var(--text4,#94a3b8)}
       <div class="sc-field-group">
         <label>MOQ (£)</label>
         <div class="sc-input-prefix"><span>£</span><input type="number" id="efMOQ" placeholder="5000" min="0" step="1"></div>
+      </div>
+      <div class="sc-field-group">
+        <label>Delivers in</label>
+        <div class="sc-input-suffix"><input type="number" id="efDeliveryDays" placeholder="e.g. 3" min="0" step="0.5" title="Working days (Mon–Fri) from placing the order to delivery"><span>working days</span></div>
       </div>
       <div class="sc-field-group">
         <label>Account Limit</label>
@@ -1544,9 +1549,13 @@ function renderSupplierCard(s){
   // KPIs
   const moqVal=s.moq?'£'+parseFloat(s.moq).toLocaleString('en-GB'):'—';
   const kgrid=document.createElement('div');
-  kgrid.className='sc-kpi-grid sc-kpi-3';
+  const dd=s.delivery_days!=null&&s.delivery_days!==''?parseFloat(s.delivery_days):null;
+  const ddHtml=dd==null||isNaN(dd)?'—':`${Number.isInteger(dd)?dd:dd.toFixed(1)}<span class="sc-kpi-unit">working day${dd===1?'':'s'}</span>`;
+  kgrid.className='sc-kpi-grid';
   kgrid.innerHTML=
     kpi('MOQ',moqVal,'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/></svg>')
+    +`<div class="sc-kpi" title="Working days (Mon–Fri) to deliver — shown in the Basket"><div class="sc-kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>Delivers in</div><div class="sc-kpi-val">${ddHtml}</div></div>`
+
     +kpiRaw('Account',yesNoBadge(s.account_limit),'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>')
     +kpiRaw('Card',yesNoBadge(s.card),'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>');
   el.appendChild(kgrid);
@@ -1882,6 +1891,7 @@ function openEditDrawer(sid){
   document.getElementById('scEditDrawerTitle').textContent='Edit — '+s.name;
   document.getElementById('efName').value=s.name||'';
   document.getElementById('efMOQ').value=s.moq!=null?s.moq:'';
+  document.getElementById('efDeliveryDays').value=s.delivery_days!=null?s.delivery_days:'';
   document.getElementById('efDiscountPct').value=s.discount_pct!=null?s.discount_pct:'';
   document.getElementById('efPalletLayer').value=s.pallet_layer_pct!=null?s.pallet_layer_pct:'';
   document.getElementById('efAccountLimit').value=s.account_limit||'';
@@ -1897,7 +1907,7 @@ function openEditDrawer(sid){
 function openAddDrawer(){
   editingSupId=null;
   document.getElementById('scEditDrawerTitle').textContent='Add Supplier';
-  ['efName','efMOQ','efDiscountPct','efPalletLayer','efContact','efWhatsApp','efNotes','efWebsite','efLoginUsername'].forEach(id=>document.getElementById(id).value='');
+  ['efName','efMOQ','efDeliveryDays','efDiscountPct','efPalletLayer','efContact','efWhatsApp','efNotes','efWebsite','efLoginUsername'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('efAccountLimit').value='';
   document.getElementById('efCard').value='';
   document.getElementById('scEditDrawerOverlay').classList.add('open');
@@ -1917,6 +1927,7 @@ async function saveSupplierEdit(){
   const payload={
     name,
     moq: document.getElementById('efMOQ').value.trim()||null,
+    delivery_days: scNumOrNull('efDeliveryDays'),
     discount_pct: scNumOrNull('efDiscountPct'),
     pallet_layer_pct: scNumOrNull('efPalletLayer'),
     account_limit: document.getElementById('efAccountLimit').value||null,
