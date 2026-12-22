@@ -2974,19 +2974,20 @@ ${isPurchased?`<div class="cb-info-card">
       : `<span class="cb-px${v === best ? ' best' : ''}${rej ? ' rej' : ''}">${rej ? rejIc(who, why) : ''}${fmtGBP(v)}</span>`;
     const bestSrc = list.some(r => catCost(r) === best) ? 'catalog' : 'offer';
     const nSup = list.length;
+    const hasWas = list.some(r => r.cat && r.cat.old_cost);   // the Was column only shows when at least one supplier has a previous catalog price
     const html = `
       <div style="margin-bottom:10px;">
         <div class="cb-sec-label">Supplier Prices for EAN: <code style="font-family:monospace;font-size:10px;">${escH(ean)}</code></div>
         <table class="cb-catalog-table cb-prices-tbl">
-          <colgroup><col><col style="width:72px"><col style="width:72px"><col style="width:64px"><col style="width:78px"></colgroup>
-          <thead><tr><th>Supplier</th><th>Catalog</th><th>Offer</th><th title="The catalog's previous price">Was</th><th>Discount</th></tr></thead>
+          <colgroup><col><col style="width:72px">${hasWas ? '<col style="width:64px">' : ''}<col style="width:72px"><col style="width:78px"></colgroup>
+          <thead><tr><th>Supplier</th><th>Catalog</th>${hasWas ? '<th title="The catalog\'s previous price">Was</th>' : ''}<th>Offer</th><th>Discount</th></tr></thead>
           <tbody>
             ${list.map(r => { const isBest = lowOf(r) === best, d = r.disc == null || r.disc === '' ? null : parseFloat(r.disc);
               return `<tr${isBest ? ' class="best-price"' : ''}>
                 <td style="font-weight:600;">${escH(r.name)}${isBest ? '<span class="cb-catalog-best">BEST</span>' : ''}</td>
                 <td>${cell(catCost(r), r.cat && isRej(r.cat.status), r.cat && r.cat.agent)}</td>
+                ${hasWas ? `<td style="color:#94a3b8;">${r.cat && r.cat.old_cost ? fmtGBP(r.cat.old_cost) : '—'}</td>` : ''}
                 <td>${cell(offCost(r), r.off && isRej(r.off.approval), r.off && r.off.agent, r.off && r.off.note)}</td>
-                <td style="color:#94a3b8;">${r.cat && r.cat.old_cost ? fmtGBP(r.cat.old_cost) : '—'}</td>
                 <td style="${d > 0 ? 'font-weight:700;color:#1d4ed8;' : 'color:#94a3b8;'}">${d != null && !isNaN(d) ? d.toLocaleString('en-GB', { maximumFractionDigits: 2 }) + '%' : '—'}</td>
               </tr>`; }).join('')}
           </tbody>
