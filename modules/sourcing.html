@@ -59,6 +59,11 @@ td.product-cell .pc-name { overflow: hidden; text-overflow: ellipsis; white-spac
 td.product-cell .pc-ids { font-size: 11.5px; font-weight: 400; color: #94a3b8; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.product-cell .pc-more { font-family: inherit; color: #64748b; font-weight: 600; }
 td.r, th.r { text-align: right; }
+.src-agent { display: inline-flex; align-items: center; gap: 7px; vertical-align: middle; min-width: 0; }
+.src-av { width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; letter-spacing: .2px; }
+.src-agent-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-added .src-agent { margin-left: 3px; color: rgba(255,255,255,.75); }
+.sd-added .src-av { width: 20px; height: 20px; font-size: 9px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.15); }
 .stats-row .search-wrap { width: 300px; flex: 0 1 300px; }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .search-wrap { position: relative; flex: 1; min-width: 180px; max-width: 300px; }
@@ -1193,6 +1198,18 @@ function clearFilters() {
   currentPage = 1; applyFilters();
 }
     
+/* Agent avatar: initials in a soft colour that stays the same for each person */
+const SRC_AV_TINTS = [['#dbeafe','#1d4ed8'],['#dcfce7','#15803d'],['#fef3c7','#b45309'],['#fce7f3','#be185d'],['#ede9fe','#6d28d9'],['#cffafe','#0e7490'],['#ffedd5','#c2410c'],['#e0e7ff','#4338ca']];
+function srcAvTint(name) {
+  let h = 0; for (const ch of String(name || '').trim().toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return SRC_AV_TINTS[h % SRC_AV_TINTS.length];
+}
+function srcAgentAv(name, withName) {
+  const n = String(name || '').trim(); if (!n) return '';
+  const [bg, fg] = srcAvTint(n);
+  const ini = n.split(/\s+/).map(w => w[0]).join('').toUpperCase().slice(0, 2);
+  return `<span class="src-agent" title="${escAttr(n)}"><span class="src-av" style="background:${bg};color:${fg}">${escHtml(ini)}</span>${withName ? `<span class="src-agent-n">${escHtml(n.split(' ')[0])}</span>` : ''}</span>`;
+}
 /* ══ TABLE ══ */
 // EAN field holds one EAN, or several as "EAN:cost, EAN:cost"
 function srcEans(row) {
@@ -1241,7 +1258,7 @@ function renderTable() {
       <td class="r">${srcCostTxt(row)}</td>
       <td>${approvalCell}</td>
       <td>${srcStatusPill(row)}</td>
-      <td>${escHtml((row.agent||'—').split(' ')[0])}</td>
+      <td>${row.agent ? srcAgentAv(row.agent, true) : '<span class="muted">—</span>'}</td>
     </tr>`;
   }).join('');
   const total = filtered.length, pages = Math.ceil(total / perPage);
@@ -1354,7 +1371,7 @@ function renderDrawer(row) {
         <button class="sd-close" onclick="closeDrawer()" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
       <div class="drawer-product-name dpn-wrap"><input type="text" class="dpn-input" id="dpnInput_${eid}" value="${escAttr(row.product_name ? cbNiceName(row.product_name) : '')}" placeholder="Product name" data-orig="${escAttr(row.product_name ? cbNiceName(row.product_name) : '')}" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}else if(event.key==='Escape'){this.value=this.dataset.orig||'';this.blur();}" onblur="saveDrawerProductName('${eid}',this)" title="Click to rename"><button type="button" class="dpn-pen" onclick="document.getElementById('dpnInput_${eid}').focus()" aria-label="Rename"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button></div>
       <div class="sd-meta">${sdSupplierPick(row)}<span class="sd-dot"></span>${sdEanField(row)}<span class="sd-dot"></span>${sdCostField(row)}</div>
-      ${added ? `<div class="sd-added">Added ${added}${row.agent ? ` by ${escHtml(row.agent.split(' ')[0])}` : ''}</div>` : ''}
+      ${added ? `<div class="sd-added">Added ${added}${row.agent ? ` by ${srcAgentAv(row.agent, true)}` : ''}</div>` : ''}
     </div>`;
   // ── details: supplier, EAN + cost of unit (or the EAN costs), agent, ASINs ──
   const pairs = String(row.code || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -1377,7 +1394,10 @@ function renderDrawer(row) {
   ev.sort((p, q) => new Date(p.t) - new Date(q.t));
   const when = t => t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const items = ev.map(e => {
-    const av = `<span class="sd-av ${e.kind === 'approved' ? 'ok' : e.kind === 'rejected' ? 'no' : ''}">${escHtml(getInitials(e.who))}</span>`;
+    const tint = srcAvTint(e.who);
+    const av = e.kind === 'approved' || e.kind === 'rejected'
+      ? `<span class="sd-av ${e.kind === 'approved' ? 'ok' : 'no'}" title="${escAttr(e.who)}">${escHtml(getInitials(e.who))}</span>`
+      : `<span class="sd-av" title="${escAttr(e.who)}" style="background:${tint[0]};color:${tint[1]}">${escHtml(getInitials(e.who))}</span>`;
     let what = '';
     if (e.kind === 'added') what = `<b>${escHtml(e.who.split(' ')[0] || 'Someone')}</b> added the product`;
     else if (e.kind === 'note') what = `<b>${escHtml(e.who.split(' ')[0])}</b> left a note<div class="sd-note">${escHtml(e.n.text)}</div>`;
