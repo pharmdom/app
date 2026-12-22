@@ -4033,8 +4033,10 @@ function _cbLineTotal(type, p) {
   return _cbReplDisplayCost(p) * (parseInt(p.order_qty) || 0);
 }
 function _cbSpendApproved(p, total) { const a = parseFloat(p.spend_approved_total); return !isNaN(a) && a >= total - 0.005; }
-function _cbNeedsSpendOK(type, p) { const t = _cbLineTotal(type, p); return t >= CB_SPEND_HIGH && !_cbSpendApproved(p, t); }
+function _cbNeedsSpendOK(type, p) { if (p.order_submitted || p.purchased || p.action === 'pur') return false;   // already submitted / purchased: left as it is
+  const t = _cbLineTotal(type, p); return t >= CB_SPEND_HIGH && !_cbSpendApproved(p, t); }
 function _cbSpendTag(type, p, total) {
+  if (p.order_submitted) return '';   // already submitted: no Spend more / Approval tags
   if (total >= CB_SPEND_HIGH) {
     if (_cbSpendApproved(p, total)) return `<span class="cb-spend ok" title="Approved by ${escH(p.spend_approved_by || '—')}${p.spend_approved_at ? ' · ' + new Date(p.spend_approved_at).toLocaleDateString('en-GB', { day:'numeric', month:'short' }) : ''}">${_CB_SPEND_IC.ok}Approved</span>`;
     return `<span class="cb-spend appr" title="Line total ${fmtGBP(total)} — £1,500 or more, needs approval before it's submitted or purchased">${_CB_SPEND_IC.appr}Approval required</span>`;
@@ -4474,7 +4476,7 @@ if (_drawerItem) { _drawerItem.data.original_cost_price=cost; _renderCbDrawer();
         added, purchasedAt: isNL ? p.purchased_at : p.actioned_at,
         ageDays: added ? Math.max(0, Math.floor((now - new Date(added).getTime()) / 864e5)) : null,
         submitted: !!p.order_submitted,
-        spendLow: mode === 'tobuy' && qty * cost > 0 && qty * cost <= CB_SPEND_LOW,
+        spendLow: mode === 'tobuy' && !p.order_submitted && qty * cost > 0 && qty * cost <= CB_SPEND_LOW,
         spendAppr: mode === 'tobuy' && _cbNeedsSpendOK(kind, isNL ? p : { ...p, order_qty: qty }),
         daysLeft: isNaN(dl) ? null : dl,
         urgent: !isNL && (p.urgency === 'C' || (!isNaN(dl) && p.urgency && dl < 7)),
