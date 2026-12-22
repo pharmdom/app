@@ -1550,7 +1550,7 @@ function asinCard(id, row) {
     const salesVal = salesVols[i] || '';
     return `<div class="asin-data-row" id="asinRow_${escAttr(id)}_${i}">
       <input type="text" class="edit-input asin-input" data-id="${escAttr(id)}" value="${escAttr(a)}" placeholder="e.g. B08XYZ123" onblur="saveAsinFields('${escAttr(id)}')">
-      <input type="number" class="edit-input packof-input" min="1" value="${escAttr(packVal)}" placeholder="1" onblur="saveAsinFields('${escAttr(id)}')">
+      <input type="number" class="edit-input packof-input" min="1" value="${escAttr(packVal)}" placeholder="1" oninput="paintAsinTotal('${escAttr(id)}')" onblur="saveAsinFields('${escAttr(id)}')">
       <div class="parcel-toggle">
         <button type="button" data-size="small" class="${parcelVal === 'Small' ? 'active' : ''}" onclick="setParcel('${escAttr(id)}',${i},'Small')">Small</button>
         <button type="button" data-size="standard" class="${parcelVal === 'Standard' ? 'active' : ''}" onclick="setParcel('${escAttr(id)}',${i},'Standard')">Std</button>
@@ -1562,8 +1562,9 @@ function asinCard(id, row) {
     </div>`;
   }).join('');
 
-  const totalVol = Math.round(salesVols.reduce((t, v) => t + (parseFloat(v) || 0), 0));
-  return `<div class="info-card asin-card-full" id="asinCard_${escAttr(id)}"><label>ASIN(s)<span class="asin-total" id="asinTotal_${escAttr(id)}" title="Total of every ASIN's sales volume">Total sales vol. <b>${totalVol.toLocaleString('en-GB')}</b></span></label>
+  // Units: each ASIN's sales volume × its Pack of (blank Pack of = 1), added up
+  const totalVol = Math.round(salesVols.reduce((t, v, i) => t + (parseFloat(v) || 0) * (parseFloat(packOfs[i]) || 1), 0));
+  return `<div class="info-card asin-card-full" id="asinCard_${escAttr(id)}"><label>ASIN(s)<span class="asin-total" id="asinTotal_${escAttr(id)}" title="Each ASIN's sales volume × its Pack of, added up (blank Pack of counts as 1)">Total sales vol. <b>${totalVol.toLocaleString('en-GB')}</b></span></label>
     ${header}
     <div class="asin-list" id="asinList_${escAttr(id)}">${rows}</div>
     <button class="asin-add-btn" onclick="addAsinRow('${escAttr(id)}')">
@@ -2150,7 +2151,7 @@ setTimeout(() => { _suppressRealtimeDrawer = false; }, 2000);
 function paintAsinTotal(id) {
   const el = document.getElementById(`asinTotal_${id}`); if (!el) return;
   const list = document.getElementById(`asinList_${id}`);
-  const t = list ? [...list.querySelectorAll('.salesvol-input')].reduce((s, i) => s + (parseFloat(i.value) || 0), 0) : 0;
+  const t = list ? [...list.querySelectorAll('.asin-data-row')].reduce((s, r) => s + (parseFloat(r.querySelector('.salesvol-input')?.value) || 0) * (parseFloat(r.querySelector('.packof-input')?.value) || 1), 0) : 0;
   el.innerHTML = `Total sales vol. <b>${Math.round(t).toLocaleString('en-GB')}</b>`;
 }
 window.paintAsinTotal = paintAsinTotal;
