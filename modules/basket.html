@@ -662,13 +662,25 @@
   .cb-catalog-table td { padding: 9px 10px; border-bottom: 1px solid #f1f5f9; color: #334155; }
   .cb-catalog-table tr:hover td { background: #fafbff; }
   .cb-catalog-table tr.best-price td { background: #f0fdf4; }
-  /* Catalog Prices (drawer): fits the drawer width — no sideways scroll */
+  /* Supplier Prices (drawer): fits the drawer width — no sideways scroll */
   .cb-prices-tbl { table-layout: fixed; }
   .cb-prices-tbl th, .cb-prices-tbl td { padding-left: 7px; padding-right: 7px; }
   .cb-prices-tbl th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .3px; }
   .cb-prices-tbl td { overflow-wrap: anywhere; }
   .cb-prices-tbl td.pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cb-prices-tbl td:nth-child(n+2), .cb-prices-tbl th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+  .cb-px { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; font-weight: 700; color: #0f172a; }
+  .cb-px.best { color: #15803d; }
+  .cb-px.rej { color: #94a3b8; font-weight: 600; text-decoration: line-through; text-decoration-color: rgba(148,163,184,.6); }
+  .cb-px-none { color: #cbd5e1; }
+  .cb-prices-tbl td { overflow: visible; }
+  .cb-rej { position: relative; width: 16px; height: 16px; padding: 0; border: 0; background: none; color: #e11d48; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .cb-rej svg { width: 13px; height: 13px; }
+  .cb-rej-pop { display: none; position: absolute; right: -6px; bottom: calc(100% + 7px); z-index: 30; width: max-content; max-width: 210px; padding: 7px 10px; border-radius: 8px; background: #0f172a; color: #e2e8f0; font-size: 11.5px; font-weight: 500; line-height: 1.4; text-align: left; white-space: normal; box-shadow: 0 8px 20px rgba(15,23,42,.25); text-decoration: none; }
+  .cb-rej-pop::after { content: ''; position: absolute; right: 9px; top: 100%; border: 5px solid transparent; border-top-color: #0f172a; }
+  .cb-rej-pop b { color: #fda4af; font-weight: 700; }
+  .cb-rej-pop em { display: block; font-style: normal; color: #94a3b8; margin-top: 2px; }
+  .cb-rej:hover .cb-rej-pop, .cb-rej:focus .cb-rej-pop, .cb-rej.open .cb-rej-pop { display: block; }
   .cb-catalog-best { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px; background: #dcfce7; color: #15803d; margin-left: 4px; }
 
   /* Drawer actions */
@@ -2705,7 +2717,7 @@ window.setCbFilter = function(f) { _cbFilter=f; _cbPage=1; _updateTypeDropdown()
     if (!_drawerItem) return;
     const tabs = [
       { id:'details', label:'Details',    icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>' },
-      { id:'prices',  label:'Catalog Prices', icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>' },
+      { id:'prices',  label:'Supplier Prices', icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>' },
       { id:'notes',   label: _drawerNoteCount ? `Notes (${_drawerNoteCount})` : 'Notes',
         icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="9" y1="11" x2="15" y2="11"/></svg>' },
     ];
@@ -2900,11 +2912,13 @@ ${isPurchased?`<div class="cb-info-card">
     document.getElementById('cbDrawerBody').innerHTML = html;
   }
 
+  /* Supplier Prices (drawer): each supplier's Catalog and Offer price for this EAN, side by side.
+     Rejected catalog lines / offers still show, with a small icon that says who rejected them (and why, for offers). */
   async function _renderPricesTab() {
     document.getElementById('cbDrawerBody').innerHTML = `
       <div style="display:flex;align-items:center;justify-content:center;padding:40px;gap:8px;color:#94a3b8;font-size:13px;">
         <div style="width:14px;height:14px;border:2px solid #e2e8f0;border-top-color:#2563eb;border-radius:50%;animation:spin .65s linear infinite;"></div>
-        Loading catalog prices…
+        Loading supplier prices…
       </div>`;
     const { type, data: p } = _drawerItem;
     const ean = type==='nl'
@@ -2916,59 +2930,69 @@ ${isPurchased?`<div class="cb-info-card">
         <div style="padding:30px;text-align:center;color:#94a3b8;font-size:13px;">No EAN available for this product.</div>`;
       return;
     }
-    let matches = [];
+    let cat = [], off = [], sups = [];
     try {
-      const { data } = await sb.from('catalog').select('ean,product_name,cost,old_cost,supplier_name,supplier_id').in('ean', eanVariants(ean));
-      matches = data || [];
-    } catch(e) { matches = []; }
-    // each supplier's Discount % (from the Suppliers page)
-    const discBy = {};
-    try {
-      const ids = [...new Set(matches.map(m => m.supplier_id).filter(Boolean))];
-      if (ids.length) {
-        const { data } = await sb.from('suppliers').select('supplier_id,name,discount_pct').in('supplier_id', ids);
-        (data || []).forEach(x => { discBy['id:' + x.supplier_id] = x.discount_pct; discBy['nm:' + (x.name || '').trim().toLowerCase()] = x.discount_pct; });
-      }
+      const [c, o, s2] = await Promise.all([
+        sb.from('catalog').select('ean,cost,old_cost,supplier_name,supplier_id,status,agent').in('ean', eanVariants(ean)),
+        sb.from('offers').select('ean,cost_of_unit,supplier_name,approval,agent,note,created_at').in('ean', eanVariants(ean)),
+        sb.from('suppliers').select('supplier_id,name,discount_pct'),
+      ]);
+      cat = c.data || []; off = o.data || []; sups = s2.data || [];
     } catch(e) {}
-    const discOf = m => { const v = m.supplier_id && ('id:' + m.supplier_id) in discBy ? discBy['id:' + m.supplier_id] : discBy['nm:' + (m.supplier_name || '').trim().toLowerCase()]; return v == null || v === '' ? null : Number(v); };
-
-    if (!matches.length) {
+    const nm = x => String(x || '').trim().toLowerCase();
+    const supById = {}, supByNm = {};
+    sups.forEach(x => { supById[x.supplier_id] = x; supByNm[nm(x.name)] = x; });
+    // one row per supplier
+    const rows = {};
+    const rowFor = (name, sid) => {
+      const real = (sid && supById[sid]) || supByNm[nm(name)];
+      const key = real ? 'id:' + real.supplier_id : 'nm:' + nm(name);
+      return rows[key] = rows[key] || { name: real ? real.name : (name || '—'), disc: real ? real.discount_pct : null, cat: null, off: null };
+    };
+    // catalog: the cheapest line per supplier
+    cat.forEach(m => { const r = rowFor(m.supplier_name, m.supplier_id), c = parseFloat(m.cost);
+      if (!r.cat || (!isNaN(c) && !(parseFloat(r.cat.cost) <= c))) r.cat = m; });
+    // offers: the latest offer per supplier
+    off.forEach(m => { const r = rowFor(m.supplier_name);
+      if (!r.off || new Date(m.created_at) > new Date(r.off.created_at)) r.off = m; });
+    const list = Object.values(rows);
+    if (!list.length) {
       document.getElementById('cbDrawerBody').innerHTML = `
         <div style="padding:30px;text-align:center;">
-          <div style="font-size:13px;font-weight:600;color:#475569;margin-bottom:4px;">No catalog entries match</div>
-          <div style="font-size:12px;color:#94a3b8;">EAN: <code style="font-family:monospace;">${escH(ean)}</code> does not appear in the catalog.</div>
+          <div style="font-size:13px;font-weight:600;color:#475569;margin-bottom:4px;">No supplier prices match</div>
+          <div style="font-size:12px;color:#94a3b8;">EAN: <code style="font-family:monospace;">${escH(ean)}</code> isn't in any catalog or offer.</div>
         </div>`;
       return;
     }
-
-    const bestCost = Math.min(...matches.map(m=>parseFloat(m.cost)||Infinity));
-    let html = `
+    const catCost = r => r.cat ? parseFloat(r.cat.cost) : NaN, offCost = r => r.off ? parseFloat(r.off.cost_of_unit) : NaN;
+    const best = Math.min(...list.flatMap(r => [catCost(r), offCost(r)]).filter(v => !isNaN(v)));
+    const lowOf = r => Math.min(...[catCost(r), offCost(r)].filter(v => !isNaN(v)), Infinity);
+    list.sort((a, b) => lowOf(a) - lowOf(b));
+    const isRej = v => String(v || '').trim().toLowerCase() === 'rejected';
+    const rejIc = (who, why) => `<button type="button" class="cb-rej" onclick="event.stopPropagation();this.classList.toggle('open')" aria-label="Rejected — details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span class="cb-rej-pop" role="tooltip"><b>Rejected</b>${who ? ` by ${escH(who)}` : ''}${why ? `<em>${escH(why)}</em>` : ''}</span></button>`;
+    const cell = (v, rej, who, why) => isNaN(v) ? '<span class="cb-px-none">—</span>'
+      : `<span class="cb-px${v === best ? ' best' : ''}${rej ? ' rej' : ''}">${rej ? rejIc(who, why) : ''}${fmtGBP(v)}</span>`;
+    const bestSrc = list.some(r => catCost(r) === best) ? 'catalog' : 'offer';
+    const nSup = list.length;
+    const html = `
       <div style="margin-bottom:10px;">
-        <div class="cb-sec-label">Catalog Prices for EAN: <code style="font-family:monospace;font-size:10px;">${escH(ean)}</code></div>
-        <div style="overflow-x:auto;">
-          <table class="cb-catalog-table cb-prices-tbl">
-            <colgroup><col><col style="width:84px"><col style="width:88px"><col style="width:82px"></colgroup>
-            <thead><tr>
-              <th>Supplier</th>
-              <th>Cost</th>
-              <th>Prev. Cost</th>
-              <th>Discount</th>
-            </tr></thead>
-            <tbody>
-              ${matches.map(m=>{
-                const cost=parseFloat(m.cost); const isBest=cost===bestCost;
-                return `<tr${isBest?' class="best-price"':''}>
-                  <td style="font-weight:600;">${escH(m.supplier_name||'—')}${isBest?'<span class="cb-catalog-best">BEST</span>':''}</td>
-                  <td style="font-weight:700;color:${isBest?'#15803d':'#0f172a'};">${!isNaN(cost)?fmtGBP(cost):'—'}</td>
-                  <td style="color:#94a3b8;">${m.old_cost?fmtGBP(m.old_cost):'—'}</td>
-                  <td style="${discOf(m)>0?'font-weight:700;color:#1d4ed8;':'color:#94a3b8;'}">${discOf(m)!=null?discOf(m).toLocaleString('en-GB',{maximumFractionDigits:2})+'%':'—'}</td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
-<div style="margin-top:10px;padding:10px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;font-size:12px;color:#15803d;font-weight:600;">
-          Best price: ${fmtGBP(bestCost)} · ${matches.length} supplier${matches.length!==1?'s':''} match this EAN
+        <div class="cb-sec-label">Supplier Prices for EAN: <code style="font-family:monospace;font-size:10px;">${escH(ean)}</code></div>
+        <table class="cb-catalog-table cb-prices-tbl">
+          <colgroup><col><col style="width:68px"><col style="width:68px"><col style="width:100px"><col style="width:78px"></colgroup>
+          <thead><tr><th>Supplier</th><th>Catalog</th><th>Offer</th><th title="The catalog's previous price">Prev. Catalog</th><th>Discount</th></tr></thead>
+          <tbody>
+            ${list.map(r => { const isBest = lowOf(r) === best, d = r.disc == null || r.disc === '' ? null : parseFloat(r.disc);
+              return `<tr${isBest ? ' class="best-price"' : ''}>
+                <td style="font-weight:600;">${escH(r.name)}${isBest ? '<span class="cb-catalog-best">BEST</span>' : ''}</td>
+                <td>${cell(catCost(r), r.cat && isRej(r.cat.status), r.cat && r.cat.agent)}</td>
+                <td>${cell(offCost(r), r.off && isRej(r.off.approval), r.off && r.off.agent, r.off && r.off.note)}</td>
+                <td style="color:#94a3b8;">${r.cat && r.cat.old_cost ? fmtGBP(r.cat.old_cost) : '—'}</td>
+                <td style="${d > 0 ? 'font-weight:700;color:#1d4ed8;' : 'color:#94a3b8;'}">${d != null && !isNaN(d) ? d.toLocaleString('en-GB', { maximumFractionDigits: 2 }) + '%' : '—'}</td>
+              </tr>`; }).join('')}
+          </tbody>
+        </table>
+        <div style="margin-top:10px;padding:10px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;font-size:12px;color:#15803d;font-weight:600;">
+          Best price: ${fmtGBP(best)} (${bestSrc}) · ${nSup} supplier${nSup !== 1 ? 's' : ''} have this EAN
         </div>
       </div>`;
     document.getElementById('cbDrawerBody').innerHTML = html;
