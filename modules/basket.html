@@ -551,6 +551,15 @@
   .cb-drawer-badge.pur     { background: rgba(34,197,94,.18);  border: 1px solid rgba(34,197,94,.3);  color: #4ade80; }
   .cb-drawer-badge.inq     { background: rgba(245,158,11,.18); border: 1px solid rgba(245,158,11,.3); color: #fbbf24; }
   .cb-drawer-badge.submitted { background: rgba(34,197,94,.18); border: 1px solid rgba(34,197,94,.3); color: #4ade80; }
+  .cb-action-row:has(.cb-sub-inline){flex-wrap:nowrap}
+  .cb-action-row:has(.cb-sub-inline) .cb-qty-input{flex:1 1 90px;min-width:70px;width:auto}
+  .cb-sub-inline{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;padding:6px 11px;border:1.5px solid #e2e8f0;border-radius:8px;background:#f8fafc;font-size:12.5px;font-weight:600;color:#334155;cursor:pointer;white-space:nowrap}
+  .cb-sub-inline:hover{border-color:#86efac;background:#f0fdf4}
+  .cb-sub-inline input{width:15px;height:15px;margin:0;cursor:pointer;accent-color:#16a34a}
+  .cb-sub-undo{cursor:pointer;font:inherit;font-size:10px;font-weight:700;display:inline-flex;align-items:center}
+  .cb-sub-undo .x{margin-left:5px;font-size:12px;line-height:1;opacity:.55}
+  .cb-sub-undo:hover{background:rgba(34,197,94,.28)}
+  .cb-sub-undo:hover .x{opacity:1}
   .cb-order-submitted-toggle{display:flex;align-items:center;gap:8px;padding:9px 11px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;color:#334155;}
   .cb-order-submitted-toggle input[type="checkbox"]{width:15px;height:15px;cursor:pointer;accent-color:#16a34a;flex-shrink:0;}
  .cb-drawer-name { font-size: 16px; font-weight: 700; color: #fff; padding-right: 36px; line-height: 1.3; margin-bottom: 3px; position: relative; z-index: 1; }
@@ -2795,7 +2804,7 @@ const imgUrl = p.image_url || '';
                         <div style="display:flex;gap:5px;margin-bottom:5px;">
               <div class="cb-drawer-badge ${badgeCls}">${badgeTxt}</div>
               ${isInquire?`<div class="cb-drawer-badge inq">Inquire</div>`:''}
-              ${p.order_submitted?`<div class="cb-drawer-badge submitted"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="margin-right:3px;"><polyline points="20 6 9 17 4 12"/></svg>Order Submitted</div>`:''}
+              ${p.order_submitted?`<button type="button" class="cb-drawer-badge submitted cb-sub-undo" onclick="window.cbToggleOrderSubmitted(false)" title="Order submitted — click to undo"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="margin-right:3px;"><polyline points="20 6 9 17 4 12"/></svg>Order Submitted<span class="x" aria-hidden="true">×</span></button>`:''}
             </div>
             <div class="cb-drawer-name" style="padding-right:36px;">${escH(name)}</div>
             <div class="cb-drawer-sub" style="cursor:pointer;text-decoration:underline;text-decoration-color:rgba(255,255,255,.2);" onclick="window.open('https://www.google.com/search?tbm=isch&q=${encodeURIComponent(eanDisplay)}','_blank')" title="Search images">${escH(eanDisplay)}</div>
@@ -3087,6 +3096,11 @@ function _cbCurrentUserName(){
     } catch(e) { _cbToast('Failed to add note', 'error'); }
   };
 
+// "Order submitted" sits in the action row while it isn't ticked; once ticked it shows only at the top of the drawer (click there to undo)
+function _cbSubToggle(p) {
+  if (p.order_submitted) return '';
+  return `<label class="cb-sub-inline" title="Mark the order as submitted"><input type="checkbox" onchange="window.cbToggleOrderSubmitted(this.checked)">Order submitted</label>`;
+}
 function _renderDrawerActions(type, p, isPurchased, isInquire) {
     let html = '';
     if (isPurchased) {
@@ -3115,18 +3129,12 @@ function _renderDrawerActions(type, p, isPurchased, isInquire) {
             Inquire
           </div>
           <button class="cb-btn cb-btn-slate" onclick="${undoFn}">Move to Basket</button>
+          ${_cbSubToggle(p)}
         </div>
-      </div>
-      <div class="cb-action-section">
-        <label class="cb-order-submitted-toggle">
-          <input type="checkbox" ${p.order_submitted?'checked':''} onchange="window.cbToggleOrderSubmitted(this.checked)">
-          Order Submitted
-        </label>
       </div>`;
     } else if (_cbNeedsSpendOK(type, p)) {
       // £1,500 or more, not approved for this total: approve first; Purchased / Order submitted show once approved
       const t = _cbLineTotal(type, p), again = !isNaN(parseFloat(p.spend_approved_total));
-      const keepSub = !!p.order_submitted;   // already submitted before: left as it is
       html = `<div class="cb-action-section">
         <div class="cb-spend-box">
           <div class="h">${_CB_SPEND_IC.appr}<b>Approval required</b></div>
@@ -3134,13 +3142,7 @@ function _renderDrawerActions(type, p, isPurchased, isInquire) {
           <div class="cb-action-row"><button class="cb-btn cb-btn-green" onclick="window.cbSpendApprove()">${_CB_SPEND_IC.ok}Approve ${fmtGBP(t)}</button>
           ${type==='nl' ? `<button class="cb-btn cb-btn-yellow" onclick="window.cbMarkNLInquire('${escA(p.opportunity_id)}')">Inquire</button>` : `<button class="cb-btn cb-btn-yellow" onclick="window.cbMarkReplInquire('${escA(p.sku)}')">Inquire</button><button class="cb-btn cb-btn-red" onclick="window.cbRemoveRepl('${escA(p.sku)}')">Remove</button>`}</div>
         </div>
-      </div>${keepSub ? `
-      <div class="cb-action-section">
-        <label class="cb-order-submitted-toggle">
-          <input type="checkbox" checked onchange="window.cbToggleOrderSubmitted(this.checked)">
-          Order Submitted
-        </label>
-      </div>` : ''}`;
+      </div>`;
     } else if (type==='nl') {
       html = `<div class="cb-action-section">
         <div class="cb-action-label">Actions</div>
@@ -3154,13 +3156,8 @@ function _renderDrawerActions(type, p, isPurchased, isInquire) {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             Inquire
           </button>
+          ${_cbSubToggle(p)}
         </div>
-      </div>
-      <div class="cb-action-section">
-        <label class="cb-order-submitted-toggle">
-          <input type="checkbox" ${p.order_submitted?'checked':''} onchange="window.cbToggleOrderSubmitted(this.checked)">
-          Order Submitted
-        </label>
       </div>`;
     } else {
       html = `<div class="cb-action-section">
@@ -3175,13 +3172,8 @@ function _renderDrawerActions(type, p, isPurchased, isInquire) {
             Inquire
           </button>
           <button class="cb-btn cb-btn-red" onclick="window.cbRemoveRepl('${escA(p.sku)}')">Remove</button>
+          ${_cbSubToggle(p)}
         </div>
-      </div>
-      <div class="cb-action-section">
-        <label class="cb-order-submitted-toggle">
-          <input type="checkbox" ${p.order_submitted?'checked':''} onchange="window.cbToggleOrderSubmitted(this.checked)">
-          Order Submitted
-        </label>
       </div>`;
     }
  if (!isPurchased && !isInquire && !_cbNeedsSpendOK(type, p) && _cbLineTotal(type, p) >= CB_SPEND_HIGH && p.spend_approved_by)
