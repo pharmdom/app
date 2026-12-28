@@ -85,6 +85,15 @@ html, body { font-family: 'Inter', system-ui, sans-serif; font-size: 14px; color
 .rf-status-pill.pending { background: #fef3c7; color: #b45309; }
 .rf-status-pill.processed { background: #dcfce7; color: #15803d; }
 .rf-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.rf-sel-cb { width: 16px; height: 16px; cursor: pointer; accent-color: #2563eb; }
+.rf-bulk-bar { display: none; align-items: center; gap: 12px; padding: 10px 14px; background: #eff6ff; border-bottom: 1px solid #bfdbfe; font-size: 13px; color: #1e3a8a; }
+.rf-bulk-bar.show { display: flex; }
+.rf-bulk-bar .rf-bulk-spacer { flex: 1; }
+.rf-bulk-btn { border: none; border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rf-bulk-btn.complete { background: #16a34a; color: #fff; }
+.rf-bulk-btn.reopen { background: #fff; color: #334155; border: 1px solid #cbd5e1; }
+.rf-bulk-btn.clear { background: transparent; color: #64748b; }
+.rf-bulk-btn:disabled { opacity: .5; cursor: default; }
 .rf-amt-input { width: 90px; padding: 5px 8px; border: 1.5px solid #e2e8f0; border-radius: 7px; font-size: 12.5px; font-family: ui-monospace, monospace; }
 .rf-empty { text-align: center; padding: 40px 20px; color: #94a3b8; font-size: 13px; }
 .rf-expand-btn { width: 22px; height: 22px; border: none; background: #f1f5f9; border-radius: 6px; color: #64748b; cursor: pointer; font-size: 10px; display: flex; align-items: center; justify-content: center; transition: all .15s; }
@@ -141,13 +150,19 @@ html, body { font-family: 'Inter', system-ui, sans-serif; font-size: 14px; color
 
   
 <div class="rf-table-card">
+    <div class="rf-bulk-bar" id="rfBulkBar">
+      <span id="rfBulkInfo"></span><span class="rf-bulk-spacer"></span>
+      <button class="rf-bulk-btn clear" onclick="rfClearSel()">Clear</button>
+      <button class="rf-bulk-btn reopen" id="rfBulkReopen" onclick="rfBulkSet(false)">Mark outstanding</button>
+      <button class="rf-bulk-btn complete" id="rfBulkComplete" onclick="rfBulkSet(true)">✓ Complete</button>
+    </div>
     <div class="rf-table-wrap">
       <table class="rf-table">
         <colgroup>
-          <col style="width:4%"><col style="width:19%"><col style="width:10%"><col style="width:10%"><col style="width:13%"><col style="width:10%"><col style="width:9%"><col style="width:12%"><col style="width:13%">
+          <col style="width:4%"><col style="width:4%"><col style="width:22%"><col style="width:11%"><col style="width:12%"><col style="width:16%"><col style="width:12%"><col style="width:19%">
         </colgroup>
         <thead><tr>
-          <th></th><th>Order #</th><th>Marketplace</th><th>Submitted</th><th>Person</th><th>Requested</th><th>Status</th><th>Amount</th><th>Processed</th>
+          <th><input type="checkbox" class="rf-sel-cb" id="rfSelAll" title="Select all" onchange="rfSelectAll(this.checked)"></th><th></th><th>Order #</th><th>Marketplace</th><th>Submitted</th><th>Person</th><th>Requested</th><th>Processed</th>
         </tr></thead>
         <tbody id="rfTableBody"></tbody>
       </table>
@@ -260,6 +275,8 @@ let RF_MONTH = new Date(); RF_MONTH.setDate(1);
 let RF_ROWS = [];
 let RF_FILTER = 'outstanding';
 let RF_EXPANDED_ID = null;
+let RF_SEL = new Set();
+let RF_VISIBLE_IDS = [];
 
 function rfCollapseRow(id){
   const btn=document.getElementById('rfExpandBtn'+id);
@@ -285,6 +302,7 @@ function rfSetFilter(filter){
   document.querySelectorAll('.rf-pill[id^="rfPill"]').forEach(p=>p.classList.remove('active-filter'));
   if(RF_FILTER==='outstanding') document.getElementById('rfPillOutstanding')?.classList.add('active-filter');
   else if(RF_FILTER==='processed') document.getElementById('rfPillProcessed')?.classList.add('active-filter');
+  RF_SEL.clear();
   rfRenderTable();
 }
 
@@ -345,29 +363,25 @@ function rfRenderTable(){
   const rows=RF_FILTER==='outstanding'?RF_ROWS.filter(r=>!r.refunded)
     :RF_FILTER==='processed'?RF_ROWS.filter(r=>r.refunded)
     :RF_ROWS;
+  RF_VISIBLE_IDS=rows.map(r=>r.id); for(const id of [...RF_SEL]) if(!RF_VISIBLE_IDS.includes(id)) RF_SEL.delete(id);
+  rfRenderBulkBar();
   if(!rows.length){ body.innerHTML=''; empty.style.display='block'; empty.textContent=RF_FILTER==='all'?'No refund requests for this month yet.':'No requests match this filter.'; return; }
   empty.style.display='none';
   body.innerHTML=rows.map(r=>{
-const amountCell=CAN_WRITE_REFUNDS
-      ? `<input type="number" class="rf-amt-input" min="0" step="0.01" value="${r.amount_processed!=null?r.amount_processed:''}" placeholder="0.00" onchange="rfUpdateAmount(${r.id},this.value)">`
-      : (r.amount_processed!=null?fmtGBP(r.amount_processed):'—');
-    const refundedCell=CAN_WRITE_REFUNDS
-      ? `<input type="checkbox" ${r.refunded?'checked':''} onchange="rfToggleRefunded(${r.id},this.checked)">`
-      : rfStatusPill(r);
     const isOpen=RF_EXPANDED_ID===r.id;
+    const selCell=CAN_WRITE_REFUNDS?`<input type="checkbox" class="rf-sel-cb" ${RF_SEL.has(r.id)?'checked':''} onclick="event.stopPropagation()" onchange="rfToggleSel(${r.id},this.checked)">`:'';
     return `<tr>
+      <td>${selCell}</td>
       <td><button class="rf-expand-btn${isOpen?' open':''}" id="rfExpandBtn${r.id}" onclick="rfToggleRow(${r.id})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button></td>
       <td class="rf-order-num">${esc(r.order_number)}</td>
       <td><span class="rf-mkt-badge ${r.marketplace==='eBay'?'ebay':'amazon'}">${esc(r.marketplace)}</span></td>
       <td>${fmtDateShort(r.date_submitted)}<div class="rf-days-old">${rfDaysOld(r.date_submitted)}</div></td>
       <td>${esc(r.submitted_by)}</td>
       <td>${r.amount_requested!=null?fmtGBP(r.amount_requested):'—'}</td>
-      <td>${CAN_WRITE_REFUNDS?refundedCell:rfStatusPill(r)}</td>
-      <td>${amountCell}</td>
-      <td>${fmtDateShort(r.date_processed)}</td>
+      <td>${r.refunded?rfStatusPill(r)+' <span class="rf-days-old">'+fmtDateShort(r.date_processed)+'</span>':'—'}</td>
     </tr>
 <tr class="rf-detail-row" id="rfDetailRow${r.id}" style="display:${isOpen?'table-row':'none'}">
-      <td colspan="9">
+      <td colspan="8">
         <div class="rf-detail-inner">
           <div class="rf-detail-text">
                         <div class="rf-detail-item"><b>Reason:</b>${esc(r.reason)}</div>
@@ -491,6 +505,45 @@ async function rfSubmit(){
   }
   rfCloseModal();
   rfLoad();
+}
+
+function rfToggleSel(id,on){ on?RF_SEL.add(id):RF_SEL.delete(id); rfRenderBulkBar(); }
+function rfSelectAll(on){ RF_SEL=new Set(on?RF_VISIBLE_IDS:[]); rfRenderTable(); }
+function rfClearSel(){ RF_SEL.clear(); rfRenderTable(); }
+function rfRenderBulkBar(){
+  const bar=document.getElementById('rfBulkBar'); if(!bar) return;
+  const all=document.getElementById('rfSelAll');
+  if(all){ all.style.display=CAN_WRITE_REFUNDS?'':'none'; all.checked=RF_VISIBLE_IDS.length>0&&RF_VISIBLE_IDS.every(id=>RF_SEL.has(id)); all.indeterminate=RF_SEL.size>0&&!all.checked; }
+  const sel=RF_ROWS.filter(r=>RF_SEL.has(r.id));
+  bar.classList.toggle('show',sel.length>0);
+  if(!sel.length) return;
+  const open=sel.filter(r=>!r.refunded), done=sel.filter(r=>r.refunded);
+  const amt=open.reduce((s,r)=>s+(parseFloat(r.amount_requested)||0),0);
+  document.getElementById('rfBulkInfo').textContent=sel.length+' selected'+(open.length?' · '+open.length+' outstanding · '+fmtGBP(amt):'');
+  document.getElementById('rfBulkComplete').style.display=open.length?'':'none';
+  document.getElementById('rfBulkReopen').style.display=done.length?'':'none';
+}
+async function rfBulkSet(complete){
+  if(!CAN_WRITE_REFUNDS){ showToast('You do not have permission to update refunds','warn'); return; }
+  const targets=RF_ROWS.filter(r=>RF_SEL.has(r.id)&&(complete?!r.refunded:r.refunded));
+  if(!targets.length) return;
+  document.querySelectorAll('.rf-bulk-btn').forEach(b=>b.disabled=true);
+  const now=new Date().toISOString(), today=todayStr();
+  const results=await Promise.all(targets.map(r=>{
+    const patch=complete
+      ? {refunded:true, amount_processed:(r.amount_processed!=null&&parseFloat(r.amount_processed)>0)?r.amount_processed:r.amount_requested, date_processed:today, processed_by:ME_NAME, updated_at:now}
+      : {refunded:false, date_processed:null, processed_by:null, updated_at:now};
+    return sb.from('refunds').update(patch).eq('id',r.id).select('id').then(res=>({r,patch,res}));
+  }));
+  let ok=0, fail=0;
+  for(const {r,patch,res} of results){
+    if(res.error||!res.data||!res.data.length){ fail++; console.error(res.error); continue; }
+    Object.assign(r,patch); ok++; RF_SEL.delete(r.id);
+  }
+  document.querySelectorAll('.rf-bulk-btn').forEach(b=>b.disabled=false);
+  rfRenderTable(); rfRenderSummary();
+  if(fail) showToast(ok+' updated, '+fail+' failed — try again','error');
+  else showToast(complete?ok+' marked complete ✓':ok+' marked outstanding','success');
 }
 
 async function rfToggleRefunded(id,checked){
@@ -982,6 +1035,11 @@ window.rfDownloadPDF=rfDownloadPDF;
 window.rfClosePdfRange=rfClosePdfRange;
 window.rfSelectPdfRange=rfSelectPdfRange;
 window.rfGeneratePDF=rfGeneratePDF;
+window.rfToggleSel=rfToggleSel;
+window.rfSelectAll=rfSelectAll;
+window.rfClearSel=rfClearSel;
+window.rfBulkSet=rfBulkSet;
+window.__rfTest={get rows(){return RF_ROWS},set rows(v){RF_ROWS=v},render:()=>rfRenderTable(),setFilter:f=>{RF_FILTER=f}};
   
 rfInit();
 })();
