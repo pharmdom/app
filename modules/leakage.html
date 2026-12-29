@@ -44,7 +44,7 @@
 .lk-ht { width: 100%; border-collapse: collapse; font-size: 13px; }
 .lk-ht th { background: #1f2f5c; color: #fff; text-align: left; padding: 9px 12px; font-size: 12.5px; white-space: nowrap; }
 .lk-ht td { padding: 9px 12px; vertical-align: top; } .lk-ht tr:nth-child(odd) td { background: #eef1f8; }
-.lk-months { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
+.lk-months { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; align-items: start; }
 .lk-months .lk-box { margin: 0; overflow-x: auto; }
 .lk-m { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .lk-m th { text-align: right; font-size: 11px; font-weight: 700; color: #64748b; padding: 4px 6px; white-space: nowrap; }
@@ -61,7 +61,20 @@
 .lk-rcv small { font-size: 11.5px; font-weight: 500; color: #64748b; }
 .lk-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
 .lk-chip { height: 32px; padding: 0 12px; border-radius: 999px; border: 1.5px solid #e2e8f0; background: #fff; font: inherit; font-size: 12px; font-weight: 700; color: #334155; cursor: pointer; white-space: nowrap; }
-.lk-chip.on { background: #0f172a; border-color: #0f172a; color: #fff; }
+.lk-chip { background: color-mix(in srgb, var(--c, #334155) 9%, #fff); border-color: color-mix(in srgb, var(--c, #334155) 38%, #fff); color: var(--c, #334155); }
+.lk-chip:hover { border-color: var(--c, #334155); }
+.lk-chip.on { background: var(--c, #0f172a); border-color: var(--c, #0f172a); color: #fff; }
+.lk-fbar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+.lk-fbar label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; color: #64748b; min-width: 0; }
+.lk-fbar select { height: 32px; max-width: 200px; border: 1.5px solid #e2e8f0; border-radius: 9px; padding: 0 8px; font: inherit; font-size: 12.5px; font-weight: 500; color: #0f172a; background: #fff; }
+.lk-fbar select.set { border-color: #1d4ed8; background: #eff6ff; font-weight: 700; }
+.lk-fcount { margin-left: auto; font-size: 12.5px; color: #475569; display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.lk-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lk-fold > summary::-webkit-details-marker { display: none; }
+.lk-fold > summary::before { content: ''; width: 7px; height: 7px; border-right: 2px solid #64748b; border-bottom: 2px solid #64748b; transform: rotate(-45deg); transition: transform .15s; }
+.lk-fold[open] > summary::before { transform: rotate(45deg); }
+.lk-fold[open] > summary { margin-bottom: 10px; }
+.lk-fold > summary .lk-sub { margin-left: auto; }
 .lk-search { margin-left: auto; height: 32px; width: 220px; border: 1.5px solid #e2e8f0; border-radius: 9px; padding: 0 10px; font: inherit; font-size: 12px; }
 .lk-wrap { display: flex; flex-direction: column; gap: 10px; }
 .lk-tbl-box { background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; overflow: hidden; }
@@ -131,21 +144,22 @@
   <div class="lk-brk" id="lkBrk"></div>
 
   <div class="lk-months">
-    <div class="lk-box"><div class="lk-boxh"><span class="lk-boxt">Leaks, by month they happened</span></div><table class="lk-m" id="lkByLeak"></table></div>
-    <div class="lk-box"><div class="lk-boxh"><span class="lk-boxt">P&amp;D refunds, not counted as leaks</span><span class="lk-sub">Click a row to open it</span></div><table class="lk-m" id="lkPnd"></table></div>
+    <details class="lk-box lk-fold"><summary><span class="lk-boxt">Leaks, by month they happened</span><span class="lk-sub" id="lkByLeakS"></span></summary><table class="lk-m" id="lkByLeak"></table></details>
+    <details class="lk-box lk-fold"><summary><span class="lk-boxt">P&amp;D refunds, not counted as leaks</span><span class="lk-sub" id="lkPndSum"></span></summary><table class="lk-m" id="lkPnd"></table></details>
   </div>
 
   <div class="lk-tools" id="lkChips"></div>
 
   <div class="lk-wrap">
     <div class="lk-tbl-box">
+      <div class="lk-fbar" id="lkFilters"></div>
       <div class="lk-scroll">
         <table class="lk-t">
           <thead id="lkHead"><tr>
-            <th scope="col">Order ID / reference</th><th scope="col" class="num" title="Days since the refund, claim or FBA reimbursement">Days open</th><th scope="col">Reason</th><th scope="col" class="num">£ cost ex VAT</th><th scope="col" class="num">£ recouped</th>
+            <th scope="col">Order ID / reference</th><th scope="col" class="num" title="Days since the refund, claim or FBA reimbursement">Days open</th><th scope="col" class="num" title="Days until this route closes: 28 from shipping for a shipping claim, 60 from the refund for SAFE-T, or Amazon's own deadline">Days left</th><th scope="col">Reason</th><th scope="col" class="num">£ cost ex VAT</th><th scope="col" class="num">£ recouped</th>
             <th scope="col">Status</th><th scope="col">Recovery</th><th scope="col">Owner</th><th scope="col">Next action</th>
           </tr></thead>
-          <tbody id="lkRows"><tr><td colspan="9" class="lk-empty">Loading…</td></tr></tbody>
+          <tbody id="lkRows"><tr><td colspan="10" class="lk-empty">Loading…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -193,7 +207,7 @@
         all('leakage_claims', t => t.order('id'))]);
       let rt; [pend, credits, rt] = await Promise.all([all('leakage_refund_pending', t => t.order('back_on').order('order_id')), all('leakage_invoice_credits', t => t.order('confirmation')), all('returns_tracker', t => t.order('id'))]);
       back = new Map(rt.filter(x => x.delivered_back || ['Yes', 'Partial'].includes(x.received)).map(x => [x.order_id, x.delivered_back]));
-    } catch (e) { $('lkRows').innerHTML = `<tr><td colspan="9" class="lk-empty">Couldn't load: ${esc(e.message)}</td></tr>`; return; }
+    } catch (e) { $('lkRows').innerHTML = `<tr><td colspan="10" class="lk-empty">Couldn't load: ${esc(e.message)}</td></tr>`; return; }
     claims = {}; stamps = {}; allClaims = cl;
     cl.forEach(c => { (claims[c.order_id] = claims[c.order_id] || []).push(c); if (!stamps[c.route] || c.updated_at > stamps[c.route]) stamps[c.route] = c.updated_at; });
     // an appeal deadline that has passed is a plain rejection
@@ -252,9 +266,9 @@
     $('lkBrk').querySelectorAll('button').forEach(b => b.onclick = () => openF(b.dataset.k));
   }
 
-  const owed = p => p.reduce((a, r) => a + Number(r.order_amount || 0), 0);
+  const owed = p => p.reduce((a, r) => a + Number(r.amount_ex_vat || 0), 0);
   function renderMonths() {
-    $('lkPend').textContent = gbp0(owed(pend)); $('lkPendS').textContent = pend.length + ' returned, not refunded (inc VAT)';
+    $('lkPend').textContent = gbp0(owed(pend)); $('lkPendS').textContent = pend.length + ' returned, not refunded';
     const mon = k => new Date(k + '-15').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
     const first = rows.reduce((a, r) => r.occurred === 'refund' && r.event_date < a ? r.event_date : a, '9999');
     const part = k => first > k + '-01' ? ` <span class="lk-sub">from ${dt(first)}</span>` : '';
@@ -268,32 +282,35 @@
     $('lkByLeak').innerHTML = '<tr><th>Month</th><th>Leaks</th><th>£ leaked</th><th>£ recovered</th><th>of which pending</th><th>Rate</th></tr>' +
       Object.keys(L).sort().reverse().map(k => { const x = L[k]; return `<tr><td>${mon(k)}${part(k)}</td><td>${x.n}</td><td>${gbp0(x.c)}</td><td>${gbp0(x.r + x.d)}</td><td>${gbp0(x.d)}</td><td><b>${x.c ? Math.round((x.r + x.d) / x.c * 100) : 0}%</b></td></tr>`; }).join('') +
       (t => `<tr><td><b>Total</b></td><td>${t.n}</td><td><b>${gbp0(t.c)}</b></td><td><b>${gbp0(t.r + t.d)}</b></td><td>${gbp0(t.d)}</td><td><b>${t.c ? Math.round((t.r + t.d) / t.c * 100) : 0}%</b> <span class="lk-sub">goal 90%</span></td></tr>`)(Object.values(L).reduce((a, x) => ({ n: a.n + x.n, c: a.c + x.c, r: a.r + x.r, d: a.d + x.d }), { n: 0, c: 0, r: 0, d: 0 }));
+    { const t = Object.values(L).reduce((a, x) => [a[0] + x.c, a[1] + x.r + x.d], [0, 0]); $('lkByLeakS').textContent = `${gbp0(t[0])} leaked · ${t[0] ? Math.round(t[1] / t[0] * 100) : 0}% recovered`; }
     const pn = rows.filter(isPnd), pv = a => a.reduce((x, r) => x + Number(r.cost), 0);
-    $('lkPndV').textContent = gbp0(pv(pn)); $('lkPndS').textContent = pn.length + ' refunds we issued, not leaks';
+    $('lkPndV').textContent = gbp0(pv(pn)); $('lkPndS').textContent = pn.length + ' refunds we issued, not leaks'; $('lkPndSum').textContent = `${pn.length} refunds · ${gbp0(pv(pn))}`;
     $('lkPnd').innerHTML = '<tr><th>Reason</th><th>Refunds</th><th>£ ex VAT</th><th>Shipping claims filed on these</th></tr>' + Object.entries(PND).map(([k, [l, d]]) => {
       const x = pn.filter(r => r.pnd_type === k), cl = x.filter(r => live(r, 'amazon_shipping').some(c => c.state !== 'cancelled')).length;
       return x.length ? `<tr class="lk-click" data-k="p_${k}" tabindex="0"><td>${l}${d ? ` <span class="lk-sub">${d}</span>` : ''}</td><td>${x.length}</td><td>${gbp0(pv(x))}</td><td>${cl || '–'}</td></tr>` : '';
     }).join('');
     $('lkPnd').querySelectorAll('tr[data-k]').forEach(t => { t.onclick = () => openF(t.dataset.k); t.onkeydown = e => { if (e.key === 'Enter') openF(t.dataset.k); }; });
   }
-  const openF = f => { filter = f; renderChips(); renderRows(); $('lkChips').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+  const openF = f => { filter = f; F = {}; sort = 'old'; renderChips(); renderRows(); $('lkChips').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
   [['lkPendCard', 'pending'], ['lkUnmCard', 'unmanaged'], ['lkInrCard', 'recovery'], ['lkRecCard', 'done'], ['lkPndCard', 'pnd'], ['lkWoCard', 'writtenoff']].forEach(([id, f]) => {
     $(id).onclick = () => openF(f); $(id).onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openF(f); } };
   });
   const HEAD = $('lkHead').innerHTML;
 
   function renderPending() {
-    const v = pend.filter(p => !q || [p.order_id, p.sku, p.asin, p.item_name].some(x => (x || '').toLowerCase().includes(q)));
+    if (sort === 'left') sort = 'old';
+    const v = sorted(pend.filter(p => pass(p) && (!q || [p.order_id, p.sku, p.asin, p.item_name].some(x => (x || '').toLowerCase().includes(q)))));
+    renderFilters(pend, v);
     const chk = p => p.received === 'Yes' ? ['Checked in' + (p.condition ? ', ' + p.condition.toLowerCase() : ''), '#dcfce7', '#166534'] : p.received === 'Partial' ? ['Part received', '#fef3c7', '#92400e'] : p.received ? ['Marked not received', '#fee2e2', '#991b1b'] : ['Not checked yet', '#f1f5f9', '#475569'];
-    $('lkHead').innerHTML = '<tr><th scope="col">Order ID</th><th scope="col">SKU</th><th scope="col">ASIN</th><th scope="col">Product</th><th scope="col">Return type</th><th scope="col">Back on</th><th scope="col" class="num">Days waiting</th><th scope="col">Warehouse check</th><th scope="col" class="num">£ order inc VAT</th></tr>';
-    $('lkRows').innerHTML = v.length ? v.map(p => { const d = daysFrom(p.back_on); return `<tr style="cursor:default"><td class="lk-oid">${esc(p.order_id)}</td><td>${esc(p.sku || '–')}</td><td>${esc(p.asin || '–')}</td><td>${esc((p.item_name || '–').slice(0, 60))}</td><td>${p.return_type === 'Amazon Shipping return' ? 'Undelivered parcel' : 'Customer return'}</td><td style="white-space:nowrap">${dt(p.back_on)}</td><td class="num">${d > 14 ? `<span class="lk-tag" style="background:#fee2e2;color:#991b1b">${d}</span>` : d}</td><td>${tag(chk(p))}</td><td class="num">${p.order_amount == null ? '–' : gbp(p.order_amount)}</td></tr>`; }).join('') : '<tr><td colspan="9" class="lk-empty">Nothing here</td></tr>';
+    $('lkHead').innerHTML = '<tr><th scope="col">Order ID</th><th scope="col">SKU</th><th scope="col">ASIN</th><th scope="col">Product</th><th scope="col">Return type</th><th scope="col">Back on</th><th scope="col" class="num">Days waiting</th><th scope="col">Warehouse check</th><th scope="col" class="num">£ order ex VAT</th></tr>';
+    $('lkRows').innerHTML = v.length ? v.map(p => { const d = daysFrom(p.back_on); return `<tr style="cursor:default"><td class="lk-oid">${esc(p.order_id)}</td><td>${esc(p.sku || '–')}</td><td>${esc(p.asin || '–')}</td><td>${esc((p.item_name || '–').slice(0, 60))}</td><td>${p.return_type === 'Amazon Shipping return' ? 'Undelivered parcel' : 'Customer return'}</td><td style="white-space:nowrap">${dt(p.back_on)}</td><td class="num">${d > 14 ? `<span class="lk-tag" style="background:#fee2e2;color:#991b1b">${d}</span>` : d}</td><td>${tag(chk(p))}</td><td class="num">${p.amount_ex_vat == null ? '–' : p.vat_assumed ? `<span title="VAT rate not known for this product, 20% assumed">~${gbp(p.amount_ex_vat)}</span>` : gbp(p.amount_ex_vat)}</td></tr>`; }).join('') : '<tr><td colspan="10" class="lk-empty">Nothing matches</td></tr>';
   }
 
   function renderChips() {
     const c = k => k === 'pending' ? pend.length : rows.filter(r => k === 'all' ? true : k === 'stock' ? stock(r) : k === 'paypend' ? RS(r) === 'approved_unpaid' : k === 'mine' ? (r.owner || '').toLowerCase() === ((window.currentUser || {}).firstName || '').toLowerCase() : bucket(r) === k).length;
-    const chips = [['unmanaged', 'Not managed'], ['recovery', 'In recovery'], ['done', 'Recovered'], ['writtenoff', 'Written off'], ['paypend', 'Payment pending'], ['pnd', 'P&D refunds'], ['back', 'FBA stock back'], ['stock', 'FBA lost or damaged'], ['pending', 'Refund pending'], ['mine', 'My queue'], ['all', 'All']];
+    const chips = [['unmanaged', 'Not managed', '#b91c1c'], ['recovery', 'In recovery', '#a15c07'], ['done', 'Recovered', '#15803d'], ['writtenoff', 'Written off', '#1f2f5c'], ['paypend', 'Payment pending', '#0f766e'], ['pnd', 'P&D refunds', '#475569'], ['back', 'FBA stock back', '#0369a1'], ['stock', 'FBA lost or damaged', '#7e22ce'], ['pending', 'Refund pending', '#c2410c'], ['mine', 'My queue', '#1d4ed8'], ['all', 'All', '#0f172a']];
     $('lkBrk').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === filter));
-    $('lkChips').innerHTML = chips.map(([k, l]) => `<button class="lk-chip${filter === k ? ' on' : ''}" data-k="${k}">${l} · ${c(k)}</button>`).join('') +
+    $('lkChips').innerHTML = chips.map(([k, l, col]) => `<button class="lk-chip${filter === k ? ' on' : ''}" style="--c:${col}" aria-pressed="${filter === k}" data-k="${k}">${l} · ${c(k)}</button>`).join('') +
       `<input class="lk-search" id="lkQ" placeholder="Search order, SKU, ASIN…" value="${esc(q)}" aria-label="Search">`;
     $('lkChips').querySelectorAll('.lk-chip').forEach(b => b.onclick = () => { filter = b.dataset.k; renderChips(); renderRows(); });
     $('lkQ').oninput = e => { q = e.target.value.toLowerCase(); renderRows(); };
@@ -308,18 +325,82 @@
   const live = (r, route) => (claims[r.order_id] || []).filter(c => c.route === route);
 
 
-  function visible() {
-    return rows.filter(r => {
+  // Days until the route we would use closes. null = no deadline running.
+  function daysLeft(r) {
+    const b = bucket(r), k = route(r);
+    if (k === 'r_ship') return 28 - daysFrom(r.ship_date);
+    if (k === 'r_safe' || k === 'r_proof') return 60 - daysFrom(safeStart(r));
+    if (k === 'r_appeal') return r.due_date ? -daysFrom(r.due_date) : null;
+    if (r.fba_due && r.channel === 'FBA' && (k === 'r_fba' && fbaFlag(r) === 'overdue' || b === 'recovery' && fbaFlag(r) === 'waiting_return')) return -daysFrom(r.fba_due);
+    return null;
+  }
+  function dleftTag(r) {
+    const d = daysLeft(r); if (d === null) return '–';
+    if (bucket(r) === 'recovery') return `<span title="Days until Amazon should pay">${d}</span>`;
+    const c = d < 0 ? ['#fee2e2', '#991b1b', 'Overdue'] : d <= 7 ? ['#fee2e2', '#991b1b', d === 0 ? 'Today' : d] : d <= 14 ? ['#fef3c7', '#92400e', d] : null;
+    return c ? `<span class="lk-tag" style="background:${c[0]};color:${c[1]}">${c[2]}</span>` : d;
+  }
+
+  // Dropdown filters work inside whichever pill is selected. Each one: [key, label, options(rows), test(row, value)]
+  let F = {}, sort = 'old';
+  const AGE = [['0-7', '0 to 7 days'], ['8-14', '8 to 14 days'], ['15-30', '15 to 30 days'], ['31-60', '31 to 60 days'], ['61-9999', 'Over 60 days']];
+  const inAge = (d, v) => { const [a, b] = v.split('-').map(Number); return d !== null && d >= a && d <= b; };
+  const uniq = (v, f) => [...new Set(v.map(f))].filter(Boolean).sort((a, b) => a.localeCompare(b)).map(x => [x, x]);
+  const PILLT = r => pill(r).replace(/<[^>]*>/g, '');
+  const FILTERS = [
+    ['status', 'Status', v => uniq(v, PILLT), (r, x) => PILLT(r) === x],
+    ['rec', 'Claim stage', v => Object.entries(REC).map(([k, a]) => [k, a[0]]).concat([['-', 'No claim yet']]), (r, x) => x === '-' ? !RS(r) : RS(r) === x],
+    ['age', 'Days open', () => AGE, (r, x) => inAge(daysSince(r), x)],
+    ['left', 'Days left', () => [['over', 'Overdue'], ['3', '3 days or fewer'], ['7', '7 days or fewer'], ['14', '14 days or fewer'], ['more', 'More than 14 days'], ['none', 'No deadline']], (r, x) => { const d = daysLeft(r); return x === 'none' ? d === null : d !== null && (x === 'over' ? d < 0 : x === 'more' ? d > 14 : d >= 0 && d <= Number(x)); }],
+    ['reason', 'Reason', v => uniq(v, r => r.reason || 'No reason'), (r, x) => (r.reason || 'No reason') === x],
+    ['ch', 'FBA or FBM', () => [['FBM', 'FBM'], ['FBA', 'FBA']], (r, x) => r.channel === x],
+    ['owner', 'Owner', v => uniq(v, r => r.owner || 'No owner'), (r, x) => (r.owner || 'No owner') === x]
+  ];
+  const chkOf = p => p.received === 'Yes' ? 'Checked in' : p.received === 'Partial' ? 'Part received' : p.received ? 'Marked not received' : 'Not checked yet';
+  const PFILTERS = [
+    ['age', 'Days waiting', () => AGE, (p, x) => inAge(daysFrom(p.back_on), x)],
+    ['ptype', 'Return type', v => uniq(v, p => p.return_type === 'Amazon Shipping return' ? 'Undelivered parcel' : 'Customer return'), (p, x) => (p.return_type === 'Amazon Shipping return' ? 'Undelivered parcel' : 'Customer return') === x],
+    ['pchk', 'Warehouse check', v => uniq(v, chkOf), (p, x) => chkOf(p) === x]
+  ];
+  const defs = () => filter === 'pending' ? PFILTERS : FILTERS;
+  const pass = (r, skip) => defs().every(([k, , , t]) => k === skip || !F[k] || t(r, F[k]));
+  const val = r => filter === 'pending' ? Number(r.amount_ex_vat || 0) : Number(r.cost || 0);
+  const age = r => filter === 'pending' ? daysFrom(r.back_on) : daysSince(r) ?? -1;
+  function sorted(v) {
+    const by = { old: (a, b) => age(b) - age(a), new: (a, b) => age(a) - age(b), value: (a, b) => val(b) - val(a), left: (a, b) => (daysLeft(a) ?? 1e6) - (daysLeft(b) ?? 1e6) };
+    return [...v].sort(by[sort] || by.old);
+  }
+  function renderFilters(base, v) {
+    const had = document.activeElement && document.activeElement.closest('#lkFilters') ? document.activeElement.id : '';
+    const sel = defs().map(([k, l, o, t]) => {
+      const pool = base.filter(r => pass(r, k)), list = o(base).map(([x, n]) => [x, n, pool.filter(r => t(r, x)).length]).filter(a => a[2] || F[k] === a[0]);
+      if (o(base).filter(([x]) => base.some(r => t(r, x))).length < 2 && !F[k]) return '';
+      return `<label>${l}<select id="lkF_${k}" data-k="${k}" class="${F[k] ? 'set' : ''}"><option value="">All</option>${list.map(([x, n, c]) => `<option value="${esc(x)}"${F[k] === x ? ' selected' : ''}>${esc(n)} (${c})</option>`).join('')}</select></label>`;
+    }).join('');
+    const S = [['old', 'Oldest first'], ['new', 'Newest first'], ...(filter === 'pending' ? [] : [['left', 'Least time left']]), ['value', 'Highest £ first']];
+    const on = defs().some(([k]) => F[k]) || q;
+    $('lkFilters').innerHTML = sel + `<label>Sort by<select id="lkSort" class="${sort !== 'old' ? 'set' : ''}">${S.map(([k, l]) => `<option value="${k}"${sort === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
+      `<div class="lk-fcount" role="status"><span><b>${v.length}</b>${v.length !== base.length ? ' of ' + base.length : ''} shown · <b>${gbp0(v.reduce((a, r) => a + val(r), 0))}</b></span>${on ? '<button class="lk-btn ghost" id="lkFClear" style="height:32px">Clear filters</button>' : ''}</div>`;
+    $('lkFilters').querySelectorAll('select[data-k]').forEach(e => e.onchange = () => { F[e.dataset.k] = e.value; renderRows(); });
+    $('lkSort').onchange = e => { sort = e.target.value; renderRows(); };
+    if ($('lkFClear')) $('lkFClear').onclick = () => { F = {}; q = ''; renderChips(); renderRows(); };
+    if (had && $(had)) $(had).focus();
+  }
+
+  const inView = () => rows.filter(r => {
       if (filter === 'stock' && !stock(r)) return false;
       if (filter.startsWith('r_') && route(r) !== filter) return false;
       if (filter.startsWith('p_') && !(isPnd(r) && r.pnd_type === filter.slice(2))) return false;
       if (filter === 'paypend' && RS(r) !== 'approved_unpaid') return false;
       if (filter === 'mine' && (r.owner || '').toLowerCase() !== ((window.currentUser || {}).firstName || '').toLowerCase()) return false;
       if (['unmanaged', 'recovery', 'done', 'writtenoff', 'pnd', 'back'].includes(filter) && bucket(r) !== filter) return false;
-      if (q && ![r.order_id, r.sku, r.asin, r.product].some(x => (x || '').toLowerCase().includes(q))) return false;
       return true;
     });
-  }
+  const visible = base => sorted(base.filter(r => {
+      if (!pass(r)) return false;
+      if (q && ![r.order_id, r.sku, r.asin, r.product].some(x => (x || '').toLowerCase().includes(q))) return false;
+      return true;
+    }));
 
   function recTag(s) { const [l, b, c] = REC[s] || [s || '–', '#f1f5f9', '#334155']; return `<span class="lk-tag" style="background:${b};color:${c}">${l}</span>`; }
 
@@ -343,17 +424,19 @@
     $('lkSide').style.display = filter === 'pending' ? 'none' : '';
     if (filter === 'pending') return renderPending();
     $('lkHead').innerHTML = HEAD;
-    const v = visible();
+    const base = inView(), v = visible(base);
+    renderFilters(base, v);
     $('lkRows').innerHTML = v.length ? v.map(r => `<tr data-id="${r.id}" class="${r.id === selId ? 'sel' : ''}">
       <td><div class="lk-oid">${esc(r.order_id)}</div><div class="lk-muted">${esc(r.channel || '')} · ${OCC[r.occurred] || ''}</div></td>
       <td class="num">${daysTag(r)}</td>
+      <td class="num">${dleftTag(r)}</td>
       <td>${esc(r.reason || '–')}</td>
       <td class="num">${gbp(r.cost)}</td>
       <td class="num">${Number(r.recovered) ? gbp(r.recovered) : '–'}</td>
       <td>${pill(r)}</td>
       <td>${recTag(r.recovery_status)}</td>
       <td>${esc(r.owner || '–')}</td>
-      <td>${esc(r.next_action || (bucket(r) === 'unmanaged' && FBA[fbaFlag(r)] ? FBA[fbaFlag(r)][1] : ''))}</td></tr>`).join('') : `<tr><td colspan="9" class="lk-empty">Nothing here</td></tr>`;
+      <td>${esc(r.next_action || (bucket(r) === 'unmanaged' && FBA[fbaFlag(r)] ? FBA[fbaFlag(r)][1] : ''))}</td></tr>`).join('') : `<tr><td colspan="10" class="lk-empty">Nothing matches</td></tr>`;
     $('lkRows').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { selId = tr.dataset.id; $('lkRows').querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); renderSide(true); });
   }
 
