@@ -209,12 +209,12 @@ button.rt-pill:hover { filter: brightness(.96); }
 <script>
 (function () {
   const sb = window.sb;
-  const RECEIVED = ['Yes', 'Partial', 'Not received'];
+  const RECEIVED = ['Yes', 'Partial', 'Not received', 'Written off'];
   const CONDITIONS = ['Sellable', 'Damaged - customer', 'Damaged - in transit', 'Missing items', 'Wrong item', 'Empty box'];
   const CUST = 'Amazon customer return', SHIP = 'Amazon Shipping return';
   const PAGE = 100;
   const PILL = {
-    received: { 'Yes': 'p-yes', 'Partial': 'p-part', 'Not received': 'p-not' },
+    received: { 'Yes': 'p-yes', 'Partial': 'p-part', 'Not received': 'p-not', 'Written off': 'p-tr' },
     condition: { 'Sellable': 'p-sell', 'Damaged - customer': 'p-dmc', 'Damaged - in transit': 'p-dmt', 'Missing items': 'p-miss', 'Wrong item': 'p-wrong', 'Empty box': 'p-empty' },
     action: { 'Restock': 'p-restock', 'SAFE-T': 'p-safet', 'Shipping claim': 'p-claim' },
   };
@@ -257,7 +257,7 @@ button.rt-pill:hover { filter: brightness(.96); }
     if (r.condition === 'Damaged - in transit') return 'Shipping claim';
     return 'SAFE-T';
   }
-  const isChecked = r => !!r.received;
+  const isChecked = r => !!r.received && r.received !== 'Written off';
   const toCheck = r => r.status === 'Delivered' && !r.received;
   const actionOpen = r => !!actionOf(r) && r.warehouse_action !== 'Completed';
 
@@ -284,11 +284,12 @@ button.rt-pill:hover { filter: brightness(.96); }
 
   /* ── RENDER ── */
   function counts() {
-    const c = { all: rows.length, del: 0, tr: 0, check: 0, checked: 0, yes: 0, part: 0, not: 0, cond: {}, act: { 'Restock': 0, 'SAFE-T': 0, 'Shipping claim': 0 }, open: 0 };
+    const c = { all: rows.length, del: 0, tr: 0, check: 0, checked: 0, yes: 0, part: 0, not: 0, wo: 0, cond: {}, act: { 'Restock': 0, 'SAFE-T': 0, 'Shipping claim': 0 }, open: 0 };
     CONDITIONS.forEach(k => c.cond[k] = 0);
     rows.forEach(r => {
       if (r.status === 'Delivered') c.del++; else c.tr++;
       if (toCheck(r)) c.check++;
+      if (r.received === 'Written off') { c.wo++; return; }
       if (r.received) { c.checked++; if (r.received === 'Yes') c.yes++; else if (r.received === 'Partial') c.part++; else c.not++; }
       if (r.condition) c.cond[r.condition]++;
       const a = actionOf(r); if (a) c.act[a]++;
@@ -313,7 +314,7 @@ button.rt-pill:hover { filter: brightness(.96); }
       </button>
       <button class="rt-card${view === 'checked' ? ' on' : ''}" onclick="window.rtView('checked')">
         <div class="rt-cl">Checked</div><div class="rt-cv">${c.checked}${pct != null ? `<span style="font-size:13px;font-weight:700;color:#15803d;margin-left:8px">${pct}% received</span>` : ''}</div>
-        <div class="rt-cs"><b>${c.yes}</b> in full · <b>${c.part}</b> partial · <b>${c.not}</b> not received</div>
+        <div class="rt-cs"><b>${c.yes}</b> in full · <b>${c.part}</b> partial · <b>${c.not}</b> not received${c.wo ? ` · <b>${c.wo}</b> written off` : ''}</div>
       </button>
       <button class="rt-card${view === 'open' ? ' on' : ''}" onclick="window.rtView('open')">
         <div class="rt-cl">Action for digital team</div>
@@ -321,7 +322,7 @@ button.rt-pill:hover { filter: brightness(.96); }
         <div class="rt-cs"><b>${c.open}</b> not yet marked completed</div>
       </button>`;
     renderFilt();
-    const chips = [['all', 'All', c.all], ['check', 'To check', c.check], ['transit', 'In transit', c.tr], ['checked', 'Checked', c.checked], ['open', 'Actions open', c.open]];
+    const chips = [['all', 'All', c.all], ['check', 'To check', c.check], ['transit', 'In transit', c.tr], ['checked', 'Checked', c.checked], ['open', 'Actions open', c.open], ['wo', 'Written off', c.wo]];
     document.getElementById('rtChips').innerHTML = chips.map(([k, l, n]) => `<button class="rt-chip${view === k ? ' on' : ''}" onclick="window.rtView('${k}')">${l} <span class="n">${n}</span></button>`).join('');
     renderTable();
   }
@@ -359,6 +360,7 @@ button.rt-pill:hover { filter: brightness(.96); }
       if (view === 'transit' && r.status !== 'In transit') return false;
       if (view === 'checked' && !isChecked(r)) return false;
       if (view === 'open' && !actionOpen(r)) return false;
+      if (view === 'wo' && r.received !== 'Written off') return false;
       if (t) {
         const hay = [r.order_id, r.tracking_id, r.sku, r.asin, r.item_name, r.condition, r.received, r.warehouse_notes, r.return_notes].join(' ').toLowerCase();
         if (!hay.includes(t)) return false;
@@ -371,7 +373,7 @@ button.rt-pill:hover { filter: brightness(.96); }
     return r.received ? `<button class="rt-pill ${PILL.received[r.received]}" onclick="event.stopPropagation();window.rtMenu(event,'received',${r.id})">${esc(r.received)}</button>` : pick('received', r.id, 'Pick');
   }
   function cellCondition(r) {
-    if (r.received === 'Not received' && !r.condition) return `<span class="rt-locked">—</span>`;
+    if (['Not received', 'Written off'].includes(r.received) && !r.condition) return `<span class="rt-locked">—</span>`;
     return r.condition ? `<button class="rt-pill ${PILL.condition[r.condition]}" onclick="event.stopPropagation();window.rtMenu(event,'condition',${r.id})">${esc(r.condition)}</button>` : pick('condition', r.id, 'Pick');
   }
   function cellAction(r) { const a = actionOf(r); return a ? `<span class="rt-pill ${PILL.action[a]}">${ACT_IC[a]}${a}</span>` : `<span class="rt-locked">—</span>`; }
@@ -429,7 +431,7 @@ button.rt-pill:hover { filter: brightness(.96); }
   window.rtSet = function (id, field, val) {
     document.getElementById('rtMenu').classList.remove('open');
     const patch = { [field]: val };
-    if (field === 'received' && val === 'Not received') patch.condition = null;
+    if (field === 'received' && ['Not received', 'Written off'].includes(val)) patch.condition = null;
     save(id, patch);
   };
 
@@ -473,7 +475,7 @@ button.rt-pill:hover { filter: brightness(.96); }
         <div class="rt-fl">Received?</div>
         <div class="rt-opts">${RECEIVED.map(o => `<button class="rt-opt${draft.received === o ? ' on' : ''}" onclick="window.rtDraft('received','${o}')">${o}</button>`).join('')}</div>
         <div class="rt-fl">Condition</div>
-        <div class="rt-opts">${CONDITIONS.map(o => `<button class="rt-opt${draft.condition === o ? ' on' : ''}" ${draft.received !== 'Not received' ? '' : 'disabled'} onclick="window.rtDraft('condition','${o}')">${o}</button>`).join('')}</div>
+        <div class="rt-opts">${CONDITIONS.map(o => `<button class="rt-opt${draft.condition === o ? ' on' : ''}" ${!['Not received', 'Written off'].includes(draft.received) ? '' : 'disabled'} onclick="window.rtDraft('condition','${o}')">${o}</button>`).join('')}</div>
         ${draft.received === 'Not received' ? `<div class="rt-hint">Not received — no condition to record.</div>` : ''}
         <div class="rt-fl">Warehouse notes</div>
         <textarea class="rt-ta" id="rtNotes" placeholder="Anything the digital team should know" oninput="window.rtDraftNotes(this.value)">${esc(draft.warehouse_notes)}</textarea>
@@ -487,7 +489,7 @@ button.rt-pill:hover { filter: brightness(.96); }
   }
   window.rtDraft = function (k, v) {
     draft[k] = v || null;
-    if (k === 'received' && v === 'Not received') draft.condition = null;
+    if (k === 'received' && ['Not received', 'Written off'].includes(v)) draft.condition = null;
     const notes = document.getElementById('rtNotes'); if (notes) draft.warehouse_notes = notes.value;
     renderPanel();
   };
