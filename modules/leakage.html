@@ -226,10 +226,10 @@
   const ours = r => r.refunded_by === 'P&D';
   const PND = { out_of_stock: ['Out of stock', 'item never sent'], wrong_or_faulty: ['Wrong, damaged or faulty item', ''], returned: ['Customer return', 'item came back'], missing_item: ['Missing item', ''], other: ['Other', ''] };
   const isPnd = r => ours(r) && r.pnd_type !== 'courier';   // our own refunds for non-courier reasons: tracked, not leaks
-  const shipOpen = r => r.channel === 'FBM' && !!r.ship_date && daysFrom(r.ship_date) <= 28 && r.safe_delivery !== 'yes' && !live(r, 'amazon_shipping').some(c => c.state !== 'cancelled');
+  const shipOpen = r => r.channel === 'FBM' && !!r.ship_date && daysFrom(r.ship_date) <= 28 && !live(r, 'amazon_shipping').some(c => c.state !== 'cancelled');
   // SAFE-T SOP: Amazon issued the refund, within 60 days, we shipped it, it was delivered, and the item has not come back.
   const safeWhy = r => r.channel !== 'FBM' || r.occurred !== 'refund' ? 'na' : ours(r) ? 'We issued this refund ourselves' : daysFrom(safeStart(r)) > 60 ? 'late' : back.has(r.order_id) ? 'The item came back to us' : !r.delivery_status ? 'proof' : r.delivery_status.startsWith('DELIVERED') ? '' : 'Not delivered, so this is a shipping claim';
-  // Safe delivery: what the delivery photo shows, checked by a person or the AI agent. Yes = no shipping claim.
+  // Safe delivery: what the delivery photo shows, checked by a person or the AI agent. Recorded only: it does not change the claim route.
   const delivered = r => (r.delivery_status || '').startsWith('DELIVERED');
   const needsPhoto = r => r.channel === 'FBM' && delivered(r) && !r.safe_delivery && ['r_ship', 'r_appeal'].includes(route(r));
   const safeTag = r => r.safe_delivery === 'yes' ? tag(['Yes', '#dcfce7', '#166534']) : r.safe_delivery === 'no' ? tag(['No', '#fee2e2', '#991b1b']) : needsPhoto(r) ? tag(['To check', '#fef3c7', '#92400e']) : '–';
@@ -461,12 +461,10 @@
     else {
       if (list.length) head = tag(list.length > 1 && isFba ? ['Net ' + gbp(list.reduce((a, c) => a + Number(c.amount_paid), 0)), '#f1f5f9', '#334155'] : CS[list[0].state]);
       else if (isFba) head = tag(['None received', '#f1f5f9', '#475569']);
-      else if (route === 'amazon_shipping' && r.safe_delivery === 'yes') { head = tag(['Not eligible', '#f1f5f9', '#475569']); body.push('The delivery photo shows a safe delivery'); }
       else if (route === 'safe_t' && r.occurred === 'replacement') { head = tag(['Not applicable', '#f1f5f9', '#475569']); body.push('SAFE-T needs a refund, and this customer had a replacement'); }
       else if (route === 'safe_t' && safeWhy(r) && !['na', 'late', 'proof'].includes(safeWhy(r))) { head = tag(['Not eligible', '#f1f5f9', '#475569']); body.push(safeWhy(r)); }
       else head = start ? leftTag(days - daysFrom(start), plus(start, days)) : tag(['No date', '#f1f5f9', '#475569']);
       if (!isFba && !(route === 'safe_t' && r.occurred === 'replacement')) body.push(start ? `${startLabel} ${dt(start)} · window ${daysFrom(start) > days ? 'closed' : 'closes'} ${dt(plus(start, days))}` : `No ${startLabel.toLowerCase()} date yet`);
-      if (route === 'amazon_shipping' && r.safe_delivery === 'no') body.push('<b>Unsafe delivery in the photo: use this in the claim</b>');
       if (route === 'amazon_shipping' && needsPhoto(r)) body.push('Check the delivery photo, then set Safe delivery below');
       if (route === 'safe_t' && !list.length && safeWhy(r) === 'proof') body.push('No delivery record: upload the shipping report for this date');
       if (isFba && FBA[fbaFlag(r)]) { if (!list.length) head = tag([FBA[fbaFlag(r)][0], ...(['overdue', 'dispute'].includes(fbaFlag(r)) ? ['#fee2e2', '#991b1b'] : ['#f1f5f9', '#475569'])]); body.push(FBA[fbaFlag(r)][1] + (r.fba_due ? ' (' + dt(r.fba_due) + ')' : '') + (r.fba_return_reason ? '<br>Customer said: ' + esc(r.fba_return_reason.replace(/_/g, ' ').toLowerCase()) : '')); }
