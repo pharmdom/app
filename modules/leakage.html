@@ -84,9 +84,9 @@
         <table class="lk-t">
           <thead><tr>
             <th scope="col">Order ID</th><th scope="col">SKU / ASIN</th><th scope="col">Occurred</th><th scope="col">Root cause</th>
-            <th scope="col" class="num">£ cost</th><th scope="col">Status</th><th scope="col">Recovery</th><th scope="col">Owner</th><th scope="col">Next action</th>
+            <th scope="col" class="num">£ cost</th><th scope="col">Status</th><th scope="col">Recovery</th><th scope="col">Owner</th><th scope="col">Next action</th><th scope="col">Customer messaged</th>
           </tr></thead>
-          <tbody id="lkRows"><tr><td colspan="9" class="lk-empty">Loading…</td></tr></tbody>
+          <tbody id="lkRows"><tr><td colspan="10" class="lk-empty">Loading…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -117,7 +117,7 @@
 
   async function load() {
     const { data, error } = await sb.from('leakage_orders').select('*').order('event_date', { ascending: false });
-    if (error) { $('lkRows').innerHTML = `<tr><td colspan="9" class="lk-empty">Couldn't load: ${esc(error.message)}</td></tr>`; return; }
+    if (error) { $('lkRows').innerHTML = `<tr><td colspan="10" class="lk-empty">Couldn't load: ${esc(error.message)}</td></tr>`; return; }
     rows = data || [];
     $('lkDummy').style.display = rows.some(r => r.is_dummy) ? '' : 'none';
     renderTotals(); renderChips(); renderRows();
@@ -169,6 +169,8 @@
   function statusPill(s) { const [l, c] = STATUS[s] || [s, '#334155']; return `<span class="lk-pill" style="color:${c}"><i></i>${l}</span>`; }
   function recTag(s) { const [l, b, c] = REC[s] || [s || '–', '#f1f5f9', '#334155']; return `<span class="lk-tag" style="background:${b};color:${c}">${l}</span>`; }
 
+  function msgTag(v) { return v === true ? '<span class="lk-tag" style="background:#dbeafe;color:#1e40af">Yes</span>' : v === false ? 'No' : '<span class="lk-muted" title="Not tracked: customer message emails started 28 Dec 2026">–</span>'; }
+
   function renderRows() {
     const v = visible();
     $('lkRows').innerHTML = v.length ? v.map(r => `<tr data-id="${r.id}" class="${r.id === selId ? 'sel' : ''}">
@@ -180,7 +182,8 @@
       <td>${statusPill(r.status)}</td>
       <td>${recTag(r.recovery_status)}</td>
       <td>${esc(r.owner || '–')}</td>
-      <td>${esc(r.next_action || '')}</td></tr>`).join('') : `<tr><td colspan="9" class="lk-empty">Nothing here</td></tr>`;
+      <td>${esc(r.next_action || '')}</td>
+      <td>${msgTag(r.customer_messaged)}</td></tr>`).join('') : `<tr><td colspan="10" class="lk-empty">Nothing here</td></tr>`;
     $('lkRows').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { selId = tr.dataset.id; renderRows(); renderSide(); });
   }
 
