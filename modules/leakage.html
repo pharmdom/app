@@ -6,7 +6,7 @@
 .lk-title { font-size: 16px; font-weight: 800; letter-spacing: -.2px; }
 .lk-sub { font-size: 11.5px; color: #64748b; }
 .lk-dummy { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; }
-.lk-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.lk-cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
 .lk-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; padding: 12px 14px; min-width: 0; }
 .lk-cl { font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .4px; }
 .lk-cv { font-size: 24px; font-weight: 800; margin-top: 2px; line-height: 1.15; font-variant-numeric: tabular-nums; }
@@ -18,7 +18,7 @@
 #lkPage .lk-card.green { background: #deebd6; border-color: #bcd6ac; } .lk-card.green .lk-cv { color: #276b2b; }
 #lkPage .lk-card.navy { background: #e9ecf6; border-color: #c9d0e6; } .lk-card.navy .lk-cv { color: #1f2f5c; }
 .lk-card.red .lk-cl, .lk-card.amber .lk-cl, .lk-card.green .lk-cl, .lk-card.navy .lk-cl, .lk-card.red .lk-cs, .lk-card.amber .lk-cs, .lk-card.green .lk-cs, .lk-card.navy .lk-cs { color: #3f4654; }
-.lk-brk { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; background: #fff; border: 1px solid #f2c3ad; border-radius: 13px; margin-bottom: 10px; overflow: hidden; }
+.lk-brk { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; background: #fff; border: 1px solid #f2c3ad; border-radius: 13px; margin-bottom: 10px; overflow: hidden; }
 .lk-brk > div:first-child { grid-column: 1 / -1; padding: 9px 14px; font-size: 12px; font-weight: 800; background: #fbe0d3; color: #7c1d12; }
 .lk-brk button { font: inherit; text-align: left; background: #fff; border: 0; border-top: 4px solid var(--c); border-right: 1px solid #f1f5f9; padding: 9px 14px 11px; cursor: pointer; color: #0f172a; }
 .lk-brk button:hover, .lk-brk button.on { background: #f8fafc; }
@@ -107,7 +107,7 @@
   <div class="lk-head">
     <div>
       <div class="lk-title">Leakage</div>
-      <div class="lk-sub">Every leak in one place: refunds, parcel claims and FBA stock · ex VAT</div>
+      <div class="lk-sub">Refunds by Amazon, courier losses and FBA stock · ex VAT · last 60 days</div>
     </div>
     <div class="lk-up">
       <input type="file" id="lkFile" multiple accept=".csv,.tsv,.txt,.xlsx,.xls" style="display:none">
@@ -124,6 +124,7 @@
     <div class="lk-card amber lk-click" id="lkInrCard" role="button" tabindex="0"><div class="lk-cl">In recovery</div><div class="lk-cv" id="lkInr">–</div><div class="lk-cs" id="lkInrS"></div></div>
     <div class="lk-card green lk-click" id="lkRecCard" role="button" tabindex="0"><div class="lk-cl">Recovered this month</div><div class="lk-cv" id="lkRec">–</div><div class="lk-cs" id="lkRecS"></div></div>
     <div class="lk-card navy lk-click" id="lkWoCard" role="button" tabindex="0"><div class="lk-cl">Written off</div><div class="lk-cv" id="lkWo">–</div><div class="lk-cs" id="lkWoS"></div></div>
+    <div class="lk-card lk-click" id="lkPndCard" role="button" tabindex="0"><div class="lk-cl">P&amp;D refunds</div><div class="lk-cv" id="lkPndV">–</div><div class="lk-cs" id="lkPndS"></div></div>
     <div class="lk-card amber lk-click" id="lkPendCard" role="button" tabindex="0"><div class="lk-cl">Refund pending</div><div class="lk-cv" id="lkPend">–</div><div class="lk-cs" id="lkPendS"></div></div>
   </div>
 
@@ -131,7 +132,7 @@
 
   <div class="lk-months">
     <div class="lk-box"><div class="lk-boxh"><span class="lk-boxt">Leaks, by month they happened</span></div><table class="lk-m" id="lkByLeak"></table></div>
-    <div class="lk-box"><div class="lk-boxh"><span class="lk-boxt">Money received, by month paid</span></div><table class="lk-m" id="lkByPaid"></table></div>
+    <div class="lk-box"><div class="lk-boxh"><span class="lk-boxt">P&amp;D refunds, not counted as leaks</span><span class="lk-sub">Click a row to open it</span></div><table class="lk-m" id="lkPnd"></table></div>
   </div>
 
   <div class="lk-tools" id="lkChips"></div>
@@ -171,7 +172,7 @@
   };
   const ROUTES = { amazon_shipping: 'Amazon Shipping', safe_t: 'SAFE-T', a_to_z: 'A-to-z', fba_reimbursement: 'FBA reimbursement', supplier: 'Supplier', none: 'None' };
 
-  let rows = [], allClaims = [], pend = [], credits = [], claims = {}, stamps = {}, filter = 'unmanaged', q = '', selId = null;
+  let rows = [], back = new Map(), allClaims = [], pend = [], credits = [], claims = {}, stamps = {}, filter = 'unmanaged', q = '', selId = null;
 
   async function all(table, build) {
     let data = [];
@@ -190,7 +191,8 @@
       [rows, cl] = await Promise.all([
         all('leakage_orders', t => t.eq('is_dummy', false).order('event_date', { ascending: true }).order('id')),
         all('leakage_claims', t => t.order('id'))]);
-      [pend, credits] = await Promise.all([all('leakage_refund_pending', t => t.order('back_on').order('order_id')), all('leakage_invoice_credits', t => t.order('confirmation'))]);
+      let rt; [pend, credits, rt] = await Promise.all([all('leakage_refund_pending', t => t.order('back_on').order('order_id')), all('leakage_invoice_credits', t => t.order('confirmation')), all('returns_tracker', t => t.order('id'))]);
+      back = new Map(rt.filter(x => x.delivered_back || ['Yes', 'Partial'].includes(x.received)).map(x => [x.order_id, x.delivered_back]));
     } catch (e) { $('lkRows').innerHTML = `<tr><td colspan="9" class="lk-empty">Couldn't load: ${esc(e.message)}</td></tr>`; return; }
     claims = {}; stamps = {}; allClaims = cl;
     cl.forEach(c => { (claims[c.order_id] = claims[c.order_id] || []).push(c); if (!stamps[c.route] || c.updated_at > stamps[c.route]) stamps[c.route] = c.updated_at; });
@@ -204,21 +206,27 @@
   // Every leak sits in one managed state; paid leaks drop out.
   const RS = r => r.recovery_status;
   const safeStart = r => r.occurred !== 'refund' ? null : r.refund_started && r.refund_started < r.event_date ? r.refund_started : r.event_date;
-  const ours = r => (r.source || '').includes('P&D refund log');
+  const ours = r => r.refunded_by === 'P&D';
+  const PND = { out_of_stock: ['Out of stock', 'item never sent'], wrong_or_faulty: ['Wrong, damaged or faulty item', ''], returned: ['Customer return', 'item came back'], missing_item: ['Missing item', ''], other: ['Other', ''] };
+  const isPnd = r => ours(r) && r.pnd_type !== 'courier';   // our own refunds for non-courier reasons: tracked, not leaks
   const shipOpen = r => r.channel === 'FBM' && !!r.ship_date && daysFrom(r.ship_date) <= 28 && !live(r, 'amazon_shipping').some(c => c.state !== 'cancelled');
-  const safeOpen = r => r.channel === 'FBM' && !!safeStart(r) && daysFrom(safeStart(r)) <= 60 && !live(r, 'safe_t').length;
+  // SAFE-T SOP: Amazon issued the refund, within 60 days, we shipped it, it was delivered, and the item has not come back.
+  const safeWhy = r => r.channel !== 'FBM' || r.occurred !== 'refund' ? 'na' : ours(r) ? 'We issued this refund ourselves' : daysFrom(safeStart(r)) > 60 ? 'late' : back.has(r.order_id) ? 'The item came back to us' : !r.delivery_status ? 'proof' : r.delivery_status.startsWith('DELIVERED') ? '' : 'Not delivered, so this is a shipping claim';
+  const safeOk = r => !live(r, 'safe_t').length && safeWhy(r) === '';
+  const safeProof = r => !live(r, 'safe_t').length && safeWhy(r) === 'proof';
   // unmanaged = needs action from us · recovery = with Amazon, no decision · done = approved or paid · writtenoff = rejected with nothing left to try
   const bucket = r => {
     const s = RS(r);
+    if (isPnd(r)) return 'pnd';
     if (s === 'paid' || s === 'approved_unpaid' || r.status === 'resolved') return 'done';
     if (s === 'filed' || s === 'appealed') return 'recovery';
     if (s === 'none_possible' || s === 'partial_dont_claim') return 'writtenoff';
-    if (s === 'rejected') return shipOpen(r) || safeOpen(r) || (stock(r) && r.status === 'action_required') ? 'unmanaged' : 'writtenoff';
+    if (s === 'rejected') return shipOpen(r) || safeOk(r) || safeProof(r) || (stock(r) && r.status === 'action_required') ? 'unmanaged' : 'writtenoff';
     return 'unmanaged';
   };
-  const route = r => bucket(r) !== 'unmanaged' ? null : RS(r) === 'rejected_appeal_required' ? 'r_appeal' : r.channel === 'FBA' ? 'r_fba' : shipOpen(r) ? 'r_ship' : safeOpen(r) ? 'r_safe' : 'r_none';
+  const route = r => bucket(r) !== 'unmanaged' ? null : RS(r) === 'rejected_appeal_required' ? 'r_appeal' : r.channel === 'FBA' ? 'r_fba' : shipOpen(r) ? 'r_ship' : safeOk(r) ? 'r_safe' : safeProof(r) ? 'r_proof' : 'r_none';
   function pill(r) {
-    const b = bucket(r), [l, c] = b === 'done' ? (RS(r) === 'approved_unpaid' ? ['Payment pending', '#15803d'] : ['Recovered', '#15803d']) : b === 'writtenoff' ? ['Written off', '#1f2f5c'] : b === 'recovery' || r.status === 'in_progress' ? ['In progress', '#8a5a10'] : ['Action required', '#b91c1c'];
+    const b = bucket(r), [l, c] = b === 'pnd' ? ['P&D refund', '#475569'] : b === 'done' ? (RS(r) === 'approved_unpaid' ? ['Payment pending', '#15803d'] : ['Recovered', '#15803d']) : b === 'writtenoff' ? ['Written off', '#1f2f5c'] : b === 'recovery' || r.status === 'in_progress' ? ['In progress', '#8a5a10'] : ['Action required', '#b91c1c'];
     return `<span class="lk-pill" style="color:${c}"><i></i>${RS(r) === 'none_possible' && b === 'done' ? 'Resolved' : l}</span>`;
   }
   function renderTotals() {
@@ -232,10 +240,10 @@
     $('lkInr').textContent = gbp0(sum(i)); $('lkInrS').textContent = i.length + ' claims filed, waiting on Amazon';
     $('lkRec').textContent = gbp0(cash + pendg); $('lkRecS').innerHTML = `<b>${gbp0(cash)}</b> paid · <b>${gbp0(pendg)}</b> approved, payment pending`;
     $('lkWo').textContent = gbp0(sum(w)); $('lkWoS').textContent = w.length + ' rejected, nothing left to try';
-    const R = [['r_ship', 'Shipping claim window', 'within 28 days of shipping', '#c2410c'], ['r_safe', 'SAFE-T window', 'within 60 days of refund', '#a16207'], ['r_appeal', 'Appeal window', 'rejected, can still appeal', '#b91c1c'], ['r_fba', 'FBA', 'no claim window, Amazon pays or not', '#475569'], ['r_none', 'No window left', 'never claimed, too late now', '#111827']];
+    const R = [['r_ship', 'Shipping claim window', 'within 28 days of shipping', '#c2410c'], ['r_safe', 'SAFE-T eligible', 'meets every SAFE-T rule', '#a16207'], ['r_proof', 'SAFE-T, needs proof', 'no delivery record loaded', '#0369a1'], ['r_appeal', 'Appeal window', 'rejected, can still appeal', '#b91c1c'], ['r_fba', 'FBA', 'no claim window, Amazon pays or not', '#475569'], ['r_none', 'No route left', 'too late, or not SAFE-T eligible', '#111827']];
     $('lkBrk').innerHTML = '<div>Leaked, not managed: what can still be recovered</div>' + R.map(([k, l, d, c]) => {
-      const x = rows.filter(r => route(r) === k), own = k === 'r_safe' ? x.filter(ours) : [];
-      return `<button style="--c:${c}" data-k="${k}" class="${filter === k ? 'on' : ''}"><b>${gbp0(sum(x))}</b><span>${l} · ${x.length}</span><small>${own.length ? gbp0(sum(own)) + ' of it we refunded ourselves' : d}</small></button>`;
+      const x = rows.filter(r => route(r) === k), soon = ['r_safe', 'r_proof'].includes(k) ? x.filter(r => daysFrom(safeStart(r)) >= 53).length : k === 'r_ship' ? x.filter(r => daysFrom(r.ship_date) >= 25).length : 0;
+      return `<button style="--c:${c}" data-k="${k}" class="${filter === k ? 'on' : ''}"><b>${gbp0(sum(x))}</b><span>${l} · ${x.length}</span><small>${d}</small>${soon ? `<small style="color:#b91c1c;font-weight:700">${soon} close within ${k === 'r_ship' ? 3 : 7} days</small>` : ''}</button>`;
     }).join('');
     $('lkBrk').querySelectorAll('button').forEach(b => b.onclick = () => openF(b.dataset.k));
   }
@@ -246,8 +254,8 @@
     const mon = k => new Date(k + '-15').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
     const first = rows.reduce((a, r) => r.occurred === 'refund' && r.event_date < a ? r.event_date : a, '9999');
     const part = k => first > k + '-01' ? ` <span class="lk-sub">from ${dt(first)}</span>` : '';
-    const L = {}, M = {};
-    rows.forEach(r => {
+    const L = {};
+    rows.filter(r => !isPnd(r)).forEach(r => {
       const k = (r.event_date || '').slice(0, 7); if (!k) return;
       const x = L[k] = L[k] || { n: 0, c: 0, r: 0, d: 0 };
       x.n++; x.c += Number(r.cost); x.r += Number(r.recovered);
@@ -256,14 +264,16 @@
     $('lkByLeak').innerHTML = '<tr><th>Month</th><th>Leaks</th><th>£ leaked</th><th>£ recovered</th><th>of which pending</th><th>Rate</th></tr>' +
       Object.keys(L).sort().reverse().map(k => { const x = L[k]; return `<tr><td>${mon(k)}${part(k)}</td><td>${x.n}</td><td>${gbp0(x.c)}</td><td>${gbp0(x.r + x.d)}</td><td>${gbp0(x.d)}</td><td><b>${x.c ? Math.round((x.r + x.d) / x.c * 100) : 0}%</b></td></tr>`; }).join('') +
       (t => `<tr><td><b>Total</b></td><td>${t.n}</td><td><b>${gbp0(t.c)}</b></td><td><b>${gbp0(t.r + t.d)}</b></td><td>${gbp0(t.d)}</td><td><b>${t.c ? Math.round((t.r + t.d) / t.c * 100) : 0}%</b> <span class="lk-sub">goal 90%</span></td></tr>`)(Object.values(L).reduce((a, x) => ({ n: a.n + x.n, c: a.c + x.c, r: a.r + x.r, d: a.d + x.d }), { n: 0, c: 0, r: 0, d: 0 }));
-    allClaims.filter(c => c.state === 'paid' && c.decision_date).forEach(c => { const k = c.decision_date.slice(0, 7), x = M[k] = M[k] || {}; x[c.route] = (x[c.route] || 0) + Number(c.amount_paid); });
-    credits.forEach(c => { const k = c.paid_on.slice(0, 7), x = M[k] = M[k] || {}; x.inv = (x.inv || 0) + Number(c.amount); });
-    const v = n => n === undefined ? '–' : (n < 0 ? '−' : '') + gbp0(Math.abs(n));
-    $('lkByPaid').innerHTML = '<tr><th>Month</th><th title="What Amazon credited on the Amazon Shipping invoices">Shipping invoices</th><th title="Claims we can match to an order from the shipping report">of which matched</th><th>SAFE-T</th><th>FBA net</th><th>Total</th></tr>' +
-      Object.keys(M).sort().reverse().map(k => { const x = M[k], sh = x.inv === undefined ? x.amazon_shipping : x.inv; return `<tr><td>${mon(k)}${part(k)}</td><td>${v(x.inv)}</td><td>${v(x.amazon_shipping)}</td><td>${v(x.safe_t)}</td><td>${v(x.fba_reimbursement)}</td><td><b>${v((sh || 0) + (x.safe_t || 0) + (x.fba_reimbursement || 0))}</b></td></tr>`; }).join('');
+    const pn = rows.filter(isPnd), pv = a => a.reduce((x, r) => x + Number(r.cost), 0);
+    $('lkPndV').textContent = gbp0(pv(pn)); $('lkPndS').textContent = pn.length + ' refunds we issued, not leaks';
+    $('lkPnd').innerHTML = '<tr><th>Reason</th><th>Refunds</th><th>£ ex VAT</th><th>Shipping claims filed on these</th></tr>' + Object.entries(PND).map(([k, [l, d]]) => {
+      const x = pn.filter(r => r.pnd_type === k), cl = x.filter(r => live(r, 'amazon_shipping').some(c => c.state !== 'cancelled')).length;
+      return x.length ? `<tr class="lk-click" data-k="p_${k}" tabindex="0"><td>${l}${d ? ` <span class="lk-sub">${d}</span>` : ''}</td><td>${x.length}</td><td>${gbp0(pv(x))}</td><td>${cl || '–'}</td></tr>` : '';
+    }).join('');
+    $('lkPnd').querySelectorAll('tr[data-k]').forEach(t => { t.onclick = () => openF(t.dataset.k); t.onkeydown = e => { if (e.key === 'Enter') openF(t.dataset.k); }; });
   }
   const openF = f => { filter = f; renderChips(); renderRows(); $('lkChips').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
-  [['lkPendCard', 'pending'], ['lkUnmCard', 'unmanaged'], ['lkInrCard', 'recovery'], ['lkRecCard', 'done'], ['lkWoCard', 'writtenoff']].forEach(([id, f]) => {
+  [['lkPendCard', 'pending'], ['lkUnmCard', 'unmanaged'], ['lkInrCard', 'recovery'], ['lkRecCard', 'done'], ['lkPndCard', 'pnd'], ['lkWoCard', 'writtenoff']].forEach(([id, f]) => {
     $(id).onclick = () => openF(f); $(id).onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openF(f); } };
   });
   const HEAD = $('lkHead').innerHTML;
@@ -277,7 +287,7 @@
 
   function renderChips() {
     const c = k => k === 'pending' ? pend.length : rows.filter(r => k === 'all' ? true : k === 'stock' ? stock(r) : k === 'paypend' ? RS(r) === 'approved_unpaid' : k === 'mine' ? (r.owner || '').toLowerCase() === ((window.currentUser || {}).firstName || '').toLowerCase() : bucket(r) === k).length;
-    const chips = [['unmanaged', 'Not managed'], ['recovery', 'In recovery'], ['done', 'Recovered'], ['writtenoff', 'Written off'], ['paypend', 'Payment pending'], ['stock', 'FBA lost or damaged'], ['pending', 'Refund pending'], ['mine', 'My queue'], ['all', 'All']];
+    const chips = [['unmanaged', 'Not managed'], ['recovery', 'In recovery'], ['done', 'Recovered'], ['writtenoff', 'Written off'], ['paypend', 'Payment pending'], ['pnd', 'P&D refunds'], ['stock', 'FBA lost or damaged'], ['pending', 'Refund pending'], ['mine', 'My queue'], ['all', 'All']];
     $('lkBrk').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === filter));
     $('lkChips').innerHTML = chips.map(([k, l]) => `<button class="lk-chip${filter === k ? ' on' : ''}" data-k="${k}">${l} · ${c(k)}</button>`).join('') +
       `<input class="lk-search" id="lkQ" placeholder="Search order, SKU, ASIN…" value="${esc(q)}" aria-label="Search">`;
@@ -298,9 +308,10 @@
     return rows.filter(r => {
       if (filter === 'stock' && !stock(r)) return false;
       if (filter.startsWith('r_') && route(r) !== filter) return false;
+      if (filter.startsWith('p_') && !(isPnd(r) && r.pnd_type === filter.slice(2))) return false;
       if (filter === 'paypend' && RS(r) !== 'approved_unpaid') return false;
       if (filter === 'mine' && (r.owner || '').toLowerCase() !== ((window.currentUser || {}).firstName || '').toLowerCase()) return false;
-      if (['unmanaged', 'recovery', 'done', 'writtenoff'].includes(filter) && bucket(r) !== filter) return false;
+      if (['unmanaged', 'recovery', 'done', 'writtenoff', 'pnd'].includes(filter) && bucket(r) !== filter) return false;
       if (q && ![r.order_id, r.sku, r.asin, r.product].some(x => (x || '').toLowerCase().includes(q))) return false;
       return true;
     });
@@ -356,8 +367,10 @@
     else {
       if (list.length) head = tag(list.length > 1 && isFba ? ['Net ' + gbp(list.reduce((a, c) => a + Number(c.amount_paid), 0)), '#f1f5f9', '#334155'] : CS[list[0].state]);
       else if (isFba) head = tag(['None received', '#f1f5f9', '#475569']);
+      else if (route === 'safe_t' && safeWhy(r) && !['na', 'late', 'proof'].includes(safeWhy(r))) { head = tag(['Not eligible', '#f1f5f9', '#475569']); body.push(safeWhy(r)); }
       else head = start ? leftTag(days - daysFrom(start), plus(start, days)) : tag(['No date', '#f1f5f9', '#475569']);
       if (!isFba) body.push(start ? `${startLabel} ${dt(start)} · window ${daysFrom(start) > days ? 'closed' : 'closes'} ${dt(plus(start, days))}` : `No ${startLabel.toLowerCase()} date yet`);
+      if (route === 'safe_t' && !list.length && safeWhy(r) === 'proof') body.push('No delivery record: upload the shipping report for this date');
       list.forEach(c => {
         const p = [];
         if (c.state === 'paid' || c.state === 'approved') p.push((Number(c.amount_paid) < 0 ? '−' : '') + gbp(Math.abs(c.amount_paid)) + (Number(c.amount_paid) < 0 ? ' taken back' : c.state === 'paid' ? ' paid' : ' approved'));
@@ -413,7 +426,7 @@
       ['SAFE-T claims', 'Seller Central', 'Filed, granted, denied, appeal dates', h.safe_t, st(h.safe_t, 2), 'Upload a fresh export'],
       ['FBA reimbursements', 'SellerToolKit', 'Paid, taken back, lost or damaged stock', h.fba, st(h.fba, 2), 'Needs a fresh load'],
       ['Returns report', 'Seller Central', 'Items back, refund pending', h.returns, st(h.returns, 2), 'Upload a fresh report'],
-      ['Replacements', 'No source yet', 'Replacement orders sent', h.replacements, st(h.replacements, 2), 'No feed yet, so replacements are not counted as leaks']
+      ['Replacements', 'Weekly refund report (Abrar)', 'Replacement parcels sent', h.replacements, st(h.replacements, 2), 'Tracked in the weekly report, not linked here yet']
     ];
     const score = T.reduce((a, x) => a + x[4][1], 0), c = score >= 90 ? '#276b2b' : score >= 70 ? '#b7791f' : '#b91c1c', bad = T.filter(x => x[4][1] < 10).length;
     ['lkRing', 'lkRing2'].forEach(i => { $(i).style.setProperty('--s', score); $(i).style.setProperty('--c', c); });
@@ -437,7 +450,7 @@
     const ret = (rets || []).map(x => [x.received === 'Yes' ? 'Checked in' : x.received || (x.status === 'Delivered' ? 'Delivered ' + dt(x.delivered_back) + ', not checked' : 'Not back yet'), x.condition].filter(Boolean).join(', ')).join(' · ') || 'None logged';
     const good = ['amazon_shipping', 'safe_t'].filter(k => live(r, k).some(c => ['paid', 'approved', 'filed'].includes(c.state)));
     const paidTwice = good.length === 2 && good.every(k => live(r, k).some(c => c.state === 'paid'));
-    const kv = [['SKU', r.sku], ['ASIN', r.asin], ['Product', r.product], ['Occurred', (OCC[r.occurred] || r.occurred).replace(', not refunded', '') + (r.event_date ? ' · ' + dt(r.event_date) : '')], ['Refund', r.refund_type === 'partial' ? 'Partial' : r.refund_type === 'full' ? 'Full' : null], ['Refunded by', ours(r) ? 'P&D' : null],
+    const kv = [['SKU', r.sku], ['ASIN', r.asin], ['Product', r.product], ['Occurred', (OCC[r.occurred] || r.occurred).replace(', not refunded', '') + (r.event_date ? ' · ' + dt(r.event_date) : '')], ['Refund', r.refund_type === 'partial' ? 'Partial' : r.refund_type === 'full' ? 'Full' : null], ['Refunded by', r.refunded_by],
       [stock(r) ? '£ stock cost' : '£ cost ex VAT', gbp(r.cost)], ...(stock(r) ? [['Units', r.units]] : [['Refunded inc VAT', r.occurred === 'parcel_claim' ? 'Not refunded' : r.cost_inc_vat == null ? null : gbp(r.cost_inc_vat) + (Number(r.vat_rate) ? '' : ' · 0% VAT')]]), ['£ recouped', gbp(r.recovered)], ['Tracking', r.tracking_id], ['Delivery', r.delivery_status ? r.delivery_status.replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase()) + (r.delivered_date ? ' · ' + dt(r.delivered_date) : '') : null], ['Left with', r.delivery_location ? r.delivery_location + (r.photo_available ? ' · photo' : '') : null], ['Return', ret]]
       .map(([k, v]) => `<div><div class="lk-k">${k}</div><div class="lk-v">${esc(v || '–')}</div></div>`).join('') + `<div><div class="lk-k">Customer messaged</div><div class="lk-v">${msgTag(r.customer_messaged)}</div></div>`;
     $('lkSide').innerHTML = `
