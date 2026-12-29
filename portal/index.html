@@ -642,6 +642,26 @@ const sb = createClient(SUPABASE_URL, SUPABASE_ANON);
 
   window.currentUser = user;
 
+  // ── EXPIRED LOGIN ──
+  // The page keeps a cached user, so when Supabase drops the login everything looks normal but nothing loads or saves.
+  // Tell the person and send them to sign in, instead of letting forms fail.
+  function showExpiredLogin() {
+    if (document.getElementById('expiredLogin') || !sessionStorage.getItem('user')) return;
+    const d = document.createElement('div');
+    d.id = 'expiredLogin'; d.setAttribute('role', 'alertdialog'); d.setAttribute('aria-label', 'Your login has expired');
+    d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.6);display:grid;place-items:center;font-family:Inter,system-ui,sans-serif';
+    d.innerHTML = '<div style="background:#fff;color:#0f172a;border-radius:16px;padding:26px 28px;max-width:380px;box-shadow:0 20px 60px rgba(15,23,42,.35)"><div style="font-size:17px;font-weight:800">Your login has expired</div><div style="font-size:13.5px;color:#475569;margin:8px 0 18px;line-height:1.5">Nothing you do now will save. Copy anything you were typing, then sign in again.</div><button id="expiredGo" style="height:40px;padding:0 18px;border:0;border-radius:10px;background:#0f172a;color:#fff;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer">Sign in again</button> <button id="expiredBack" style="height:40px;padding:0 14px;border:1.5px solid #e2e8f0;border-radius:10px;background:#fff;color:#334155;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer">Back to page</button></div>';
+    document.body.appendChild(d);
+    document.getElementById('expiredGo').onclick = () => { sessionStorage.removeItem('user'); window.location.href = '../login.html'; };
+    document.getElementById('expiredBack').onclick = () => d.remove();
+    document.getElementById('expiredGo').focus();
+  }
+  sb.auth.onAuthStateChange((event, session) => {
+    if (session) { const d = document.getElementById('expiredLogin'); if (d) d.remove(); return; }
+    // short wait so a normal sign-out leaves the page first
+    if (user && (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION')) setTimeout(showExpiredLogin, 1500);
+  });
+
   // ── THEME CONFIG (one system colour — the Admin blue — for every role) ──
   const THEMES = {
     'Admin':       { accent: '#3b6ef8', orb1: 'rgba(59,110,248,0.22)',  orb2: 'rgba(99,60,240,0.15)',   mesh: 'rgba(59,110,248,0.07)',  bg1: '#0b0f1e', bg2: '#060912', brandBg: '#101936' },
