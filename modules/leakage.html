@@ -244,7 +244,7 @@
     $('lkInr').textContent = gbp0(sum(i)); $('lkInrS').textContent = i.length + ' waiting on Amazon, nothing for us to do';
     $('lkRec').textContent = gbp0(cash + pendg); $('lkRecS').innerHTML = `<b>${gbp0(cash)}</b> paid · <b>${gbp0(pendg)}</b> approved, payment pending`;
     $('lkWo').textContent = gbp0(sum(w)); $('lkWoS').textContent = w.length + ' rejected, nothing left to try';
-    const R = [['r_ship', 'Shipping claim window', 'within 28 days of shipping', '#c2410c'], ['r_safe', 'SAFE-T eligible', 'meets every SAFE-T rule', '#a16207'], ['r_proof', 'SAFE-T, needs proof', 'no delivery record loaded', '#0369a1'], ['r_appeal', 'Appeal window', 'rejected, can still appeal', '#b91c1c'], ['r_fba', 'FBA, needs action', '', '#475569'], ['r_none', 'No route left', 'too late, or not SAFE-T eligible', '#111827']];
+    const R = [['r_ship', 'Shipping claim window', 'within 28 days of shipping', '#c2410c'], ['r_safe', 'SAFE-T eligible', 'meets every SAFE-T rule', '#a16207'], ['r_proof', 'SAFE-T, needs proof', 'no delivery record loaded', '#0369a1'], ['r_appeal', 'Appeal window', 'rejected, no appeal on record', '#b91c1c'], ['r_fba', 'FBA, needs action', '', '#475569'], ['r_none', 'No route left', 'too late, or not SAFE-T eligible', '#111827']];
     $('lkBrk').innerHTML = '<div>Leaked, not managed: what can still be recovered</div>' + R.map(([k, l, d, c]) => {
       const x = rows.filter(r => route(r) === k), soon = ['r_safe', 'r_proof'].includes(k) ? x.filter(r => daysFrom(safeStart(r)) >= 53).length : k === 'r_ship' ? x.filter(r => daysFrom(r.ship_date) >= 25).length : 0;
       return `<button style="--c:${c}" data-k="${k}" class="${filter === k ? 'on' : ''}"><b>${gbp0(sum(x))}</b><span>${l} · ${x.length}</span><small>${k === 'r_fba' ? ['overdue', 'dispute', 'unsellable'].map(f => [x.filter(r => fbaFlag(r) === f).length, FBA[f][0].toLowerCase()]).filter(a => a[0]).map(a => a.join(' ')).join(' · ') : d}</small>${soon ? `<small style="color:#b91c1c;font-weight:700">${soon} close within ${k === 'r_ship' ? 3 : 7} days</small>` : ''}</button>`;
@@ -382,7 +382,8 @@
         else if (c.amount_claimed) p.push(gbp(c.amount_claimed) + ' claimed');
         if (c.filed_date) p.push('filed ' + dt(c.filed_date));
         if (c.decision_date) p.push((isFba ? '' : 'decided ') + dt(c.decision_date));
-        if (c.state === 'rejected' && c.appeal_by) p.push(c.appeal_by >= today() ? `<b style="color:#991b1b">appeal by ${dt(c.appeal_by)}</b>` : 'appeal closed ' + dt(c.appeal_by));
+        if (c.state === 'rejected' && c.appealed) p.push('<b>appealed, denied again</b>' + (c.appeal_by >= today() ? ' · Amazon still shows appeal by ' + dt(c.appeal_by) : ''));
+        else if (c.state === 'rejected' && c.appeal_by) p.push(c.appeal_by >= today() ? `<b style="color:#991b1b">appeal by ${dt(c.appeal_by)}</b>` : 'appeal closed ' + dt(c.appeal_by));
         body.push(p.join(' · ') + `<br>${isFba ? esc(c.raw_status) + ' · ' : ''}ID ${esc(c.claim_id)}`);
       });
     }
@@ -406,7 +407,7 @@
       add(c.filed_date, n + ' filed');
       if (c.state === 'paid') add(c.decision_date, n + ' paid ' + gbp(c.amount_paid));
       else if (c.state === 'approved') { add(c.decision_date, n + ' approved'); end.push(['Paid']); }
-      else if (c.state === 'rejected') { add(c.decision_date || c.filed_date, n + ' rejected', 'bad'); if (c.appeal_by && c.appeal_by >= today()) end.push(['Appeal by ' + dt(c.appeal_by), 'warn']); }
+      else if (c.state === 'rejected') { add(c.decision_date || c.filed_date, n + ' rejected', 'bad'); if (c.appealed) add(plus(c.appeal_by, -7), 'Appeal denied', 'bad'); else if (c.appeal_by && c.appeal_by >= today()) end.push(['Appeal by ' + dt(c.appeal_by), 'warn']); }
       else end.push([n + ' decision'], ['Paid']);
     });
     if (!cl.length) (r.channel === 'FBA' ? ['Reimbursed'] : ['Claim filed', 'Approved', 'Paid']).forEach(x => end.push([x]));
