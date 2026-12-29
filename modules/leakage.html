@@ -61,7 +61,6 @@
       <div class="lk-title">Leakage</div>
       <div class="lk-sub">One line per order ID · refunds, replacements and returns</div>
     </div>
-    <span class="lk-dummy" id="lkDummy" style="display:none">Test data</span>
   </div>
 
   <div class="lk-cards">
@@ -71,11 +70,6 @@
     <div class="lk-card"><div class="lk-cl">£ still open</div><div class="lk-cv" id="lkOpen">–</div><div class="lk-cs" id="lkOpenS"></div></div>
   </div>
 
-  <div class="lk-box">
-    <div class="lk-boxh"><div class="lk-boxt">Leaked vs recouped by root cause</div><div class="lk-sub">Grey = leaked · green = recouped · amber % = under 90%</div></div>
-    <div class="lk-rc" id="lkRc"></div>
-  </div>
-
   <div class="lk-tools" id="lkChips"></div>
 
   <div class="lk-wrap">
@@ -83,10 +77,10 @@
       <div class="lk-scroll">
         <table class="lk-t">
           <thead><tr>
-            <th scope="col">Order ID</th><th scope="col">SKU / ASIN</th><th scope="col">Occurred</th><th scope="col">Root cause</th>
-            <th scope="col" class="num">£ cost</th><th scope="col">Status</th><th scope="col">Recovery</th><th scope="col">Owner</th><th scope="col">Next action</th><th scope="col">Customer messaged</th>
+            <th scope="col">Order ID</th><th scope="col">SKU / ASIN</th><th scope="col">Occurred</th><th scope="col">Refund</th><th scope="col" class="num">Days since refund</th><th scope="col">Reason</th><th scope="col">Customer messaged</th>
+            <th scope="col" class="num">£ cost</th><th scope="col">Status</th><th scope="col">Recovery</th><th scope="col">Owner</th><th scope="col">Next action</th>
           </tr></thead>
-          <tbody id="lkRows"><tr><td colspan="10" class="lk-empty">Loading…</td></tr></tbody>
+          <tbody id="lkRows"><tr><td colspan="12" class="lk-empty">Loading…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -103,7 +97,6 @@
   const gbp = n => '£' + Number(n || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const gbp0 = n => '£' + Math.round(Number(n || 0)).toLocaleString('en-GB');
 
-  const CAUSES = { courier: 'Courier', warehouse: 'Warehouse', listing_buying: 'Listing / Buying', customer: 'Customer', amazon_fba: 'Amazon (FBA)', unknown: 'Unknown' };
   const OCC = { refund: 'Refund', replacement: 'Replacement', return_not_refunded: 'Return · not refunded' };
   const STATUS = { action_required: ['Action required', '#b91c1c'], in_progress: ['In progress', '#1d4ed8'], resolved: ['Resolved', '#15803d'] };
   const REC = {
@@ -116,10 +109,15 @@
   let rows = [], filter = 'action_required', q = '', selId = null;
 
   async function load() {
-    const { data, error } = await sb.from('leakage_orders').select('*').order('event_date', { ascending: false });
-    if (error) { $('lkRows').innerHTML = `<tr><td colspan="10" class="lk-empty">Couldn't load: ${esc(error.message)}</td></tr>`; return; }
-    rows = data || [];
-    $('lkDummy').style.display = rows.some(r => r.is_dummy) ? '' : 'none';
+    let data = [], error = null;
+    for (let from = 0; ; from += 1000) {
+      const res = await sb.from('leakage_orders').select('*').eq('is_dummy', false).order('event_date', { ascending: true }).order('id').range(from, from + 999);
+      if (res.error) { error = res.error; break; }
+      data = data.concat(res.data);
+      if (res.data.length < 1000) break;
+    }
+    if (error) { $('lkRows').innerHTML = `<tr><td colspan="12" class="lk-empty">Couldn't load: ${esc(error.message)}</td></tr>`; return; }
+    rows = data;
     renderTotals(); renderChips(); renderRows();
     if (selId) renderSide();
   }
@@ -136,15 +134,6 @@
     $('lkRateBar').style.width = Math.min(rate, 100) + '%';
     $('lkOpen').textContent = gbp0(open); $('lkOpenS').textContent = overdue ? overdue + ' past due date' : 'Nothing past due';
     $('lkOpenS').style.color = overdue ? '#b91c1c' : '#64748b';
-    const by = {}; rows.forEach(r => { const k = r.root_cause || 'unknown'; by[k] = by[k] || { l: 0, r: 0 }; by[k].l += Number(r.cost); by[k].r += Number(r.recovered); });
-    const max = Math.max(1, ...Object.values(by).map(v => v.l));
-    $('lkRc').innerHTML = Object.keys(CAUSES).filter(k => by[k]).map(k => {
-      const v = by[k], p = v.l ? Math.round(v.r / v.l * 100) : 0;
-      return `<div><div class="lk-rcn">${CAUSES[k]}</div>
-        <div class="lk-rcv">${gbp0(v.l)} <small>leaked</small></div><div class="lk-bar"><span style="width:${v.l / max * 100}%;background:#94a3b8"></span></div>
-        <div class="lk-rcv" style="font-size:13.5px;margin-top:6px">${gbp0(v.r)} <small>recouped</small> <span style="color:${p < 90 ? '#b45309' : '#0f766e'};font-size:12px">${p}%</span></div>
-        <div class="lk-bar"><span style="width:${v.r / max * 100}%;background:#0f766e"></span></div></div>`;
-    }).join('') || '<div class="lk-sub">No data yet</div>';
   }
 
   function renderChips() {
@@ -171,19 +160,35 @@
 
   function msgTag(v) { return v === true ? '<span class="lk-tag" style="background:#dbeafe;color:#1e40af">Yes</span>' : v === false ? 'No' : '<span class="lk-muted" title="Not tracked: customer message emails started 28 Dec 2026">–</span>'; }
 
+  function typeTag(t) { return t === 'partial' ? '<span class="lk-tag" style="background:#fef3c7;color:#92400e">Partial</span>' : t === 'full' ? '<span class="lk-tag" style="background:#e0e7ff;color:#3730a3">Full</span>' : '–'; }
+  // SAFE-T claims close 60 calendar days after the refund. Red = 7 days or fewer left, amber = 15 or fewer, grey = window closed.
+  function daysSince(r) {
+    if (!r.event_date) return null;
+    const [y, m, d] = r.event_date.split('-').map(Number), n = new Date();
+    return Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(y, m - 1, d)) / 864e5);
+  }
+  function daysTag(r) {
+    const d = daysSince(r); if (d === null) return '–';
+    const left = 60 - d, c = left < 0 ? ['#f1f5f9', '#475569'] : left <= 7 ? ['#fee2e2', '#991b1b'] : left <= 15 ? ['#fef3c7', '#92400e'] : null;
+    const tip = left < 0 ? 'Past the 60-day SAFE-T window' : left + ' days left of the 60-day SAFE-T window';
+    return c ? `<span class="lk-tag" style="background:${c[0]};color:${c[1]}" title="${tip}">${d}</span>` : `<span title="${tip}">${d}</span>`;
+  }
+
   function renderRows() {
     const v = visible();
     $('lkRows').innerHTML = v.length ? v.map(r => `<tr data-id="${r.id}" class="${r.id === selId ? 'sel' : ''}">
       <td><div class="lk-oid">${esc(r.order_id)}</div><div class="lk-muted">${esc(r.channel || '')}</div></td>
       <td><div style="white-space:nowrap">${esc(r.sku || '–')}</div><div class="lk-muted">${esc(r.asin || '')}</div></td>
-      <td>${OCC[r.occurred] || esc(r.occurred)}${r.refund_type ? ' · ' + r.refund_type : ''}</td>
-      <td>${CAUSES[r.root_cause] || '–'}</td>
+      <td>${OCC[r.occurred] || esc(r.occurred)}</td>
+      <td>${typeTag(r.refund_type)}</td>
+      <td class="num">${daysTag(r)}</td>
+      <td>${esc(r.reason || '–')}</td>
+      <td>${msgTag(r.customer_messaged)}</td>
       <td class="num">${gbp(r.cost)}</td>
       <td>${statusPill(r.status)}</td>
       <td>${recTag(r.recovery_status)}</td>
       <td>${esc(r.owner || '–')}</td>
-      <td>${esc(r.next_action || '')}</td>
-      <td>${msgTag(r.customer_messaged)}</td></tr>`).join('') : `<tr><td colspan="10" class="lk-empty">Nothing here</td></tr>`;
+      <td>${esc(r.next_action || '')}</td></tr>`).join('') : `<tr><td colspan="12" class="lk-empty">Nothing here</td></tr>`;
     $('lkRows').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { selId = tr.dataset.id; renderRows(); renderSide(); });
   }
 
@@ -195,7 +200,7 @@
     $('lkSide').innerHTML = `
       <div class="lk-k">Selected order</div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="font-size:17px;font-weight:800">${esc(r.order_id)}</div>${statusPill(r.status)}</div>
-      <div class="lk-sub" style="margin-top:3px">${esc(r.product || '')} · ${OCC[r.occurred] || ''} · ${CAUSES[r.root_cause] || ''}</div>
+      <div class="lk-sub" style="margin-top:3px">${esc(r.product || '')} · ${OCC[r.occurred] || ''}${r.refund_type ? ' · ' + (r.refund_type === 'partial' ? 'Partial' : 'Full') : ''}</div>
       <div class="lk-kv">
         <div><div class="lk-k">£ cost</div><div class="lk-v">${gbp(r.cost)}</div></div>
         <div><div class="lk-k">£ recouped</div><div class="lk-v">${gbp(r.recovered)}</div></div>
@@ -205,8 +210,7 @@
         <div><div class="lk-k">Due</div><div class="lk-v">${r.due_date ? new Date(r.due_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '–'}</div></div>
       </div>
       <label class="lk-field">Status<select id="lkFS">${opts(STATUS, r.status)}</select></label>
-      <label class="lk-field">Recovery<select id="lkFR">${opts(REC, r.recovery_status)}</select></label>
-      <label class="lk-field">Root cause<select id="lkFC">${opts(CAUSES, r.root_cause)}</select></label>
+      <label class="lk-field">Recovery<select id="lkFR">${r.recovery_status ? '' : '<option value="" selected>–</option>'}${opts(REC, r.recovery_status)}</select></label>
       <label class="lk-field">£ recouped<input id="lkFV" type="number" step="0.01" min="0" value="${Number(r.recovered)}"></label>
       <label class="lk-field">Owner<input id="lkFO" value="${esc(r.owner || '')}"></label>
       <label class="lk-field">Next action<input id="lkFN" value="${esc(r.next_action || '')}"></label>
@@ -216,7 +220,7 @@
       <label class="lk-field">Add a note<textarea id="lkNote" rows="3"></textarea></label>
       <button class="lk-btn ghost" id="lkAddNote">Add note</button>`;
     $('lkSave').onclick = async () => {
-      const upd = { status: $('lkFS').value, recovery_status: $('lkFR').value, root_cause: $('lkFC').value, recovered: Number($('lkFV').value || 0), owner: $('lkFO').value.trim() || null, next_action: $('lkFN').value.trim() || null };
+      const upd = { status: $('lkFS').value, recovery_status: $('lkFR').value || null, recovered: Number($('lkFV').value || 0), owner: $('lkFO').value.trim() || null, next_action: $('lkFN').value.trim() || null };
       const changed = Object.keys(upd).filter(k => String(upd[k] ?? '') !== String(r[k] ?? ''));
       const { error } = await sb.from('leakage_orders').update(upd).eq('id', r.id);
       if (error) { $('lkSaveMsg').textContent = 'Not saved: ' + error.message; $('lkSaveMsg').style.color = '#b91c1c'; return; }
