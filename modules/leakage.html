@@ -205,6 +205,9 @@
 
   // Every leak sits in one managed state; paid leaks drop out.
   const RS = r => r.recovery_status;
+  // FBA: what Amazon says happened to the item decides whether there is anything for us to do
+  const FBA = { overdue: ['Overdue', 'Return date passed and Amazon has not paid: claim it'], dispute: ['Dispute', "Marked customer damaged, but the customer blamed Amazon's delivery or warehouse: dispute it"], unsellable: ['Unsellable', 'Came back unsellable: inspect it, or claim from the supplier if faulty'], waiting_return: ['Waiting', 'Customer has until this date, then Amazon should pay'], stock_back: ['Stock back', 'Item is back in sellable stock, so no stock was lost'], partial_no_return: ['Partial', 'Part refund, nothing to send back'] };
+  const fbaFlag = r => r.fba_flag === 'waiting_return' && r.fba_due && r.fba_due < today() ? 'overdue' : r.fba_flag;
   const safeStart = r => r.occurred !== 'refund' ? null : r.refund_started && r.refund_started < r.event_date ? r.refund_started : r.event_date;
   const ours = r => r.refunded_by === 'P&D';
   const PND = { out_of_stock: ['Out of stock', 'item never sent'], wrong_or_faulty: ['Wrong, damaged or faulty item', ''], returned: ['Customer return', 'item came back'], missing_item: ['Missing item', ''], other: ['Other', ''] };
@@ -218,6 +221,7 @@
   const bucket = r => {
     const s = RS(r);
     if (isPnd(r)) return 'pnd';
+    if (r.channel === 'FBA' && r.occurred === 'refund' && !s && r.status !== 'resolved') { const f = fbaFlag(r); if (f === 'stock_back') return 'back'; if (f === 'waiting_return') return 'recovery'; if (f === 'partial_no_return') return 'writtenoff'; }
     if (s === 'paid' || s === 'approved_unpaid' || r.status === 'resolved') return 'done';
     if (s === 'filed' || s === 'appealed') return 'recovery';
     if (s === 'none_possible' || s === 'partial_dont_claim') return 'writtenoff';
@@ -226,7 +230,7 @@
   };
   const route = r => bucket(r) !== 'unmanaged' ? null : RS(r) === 'rejected_appeal_required' ? 'r_appeal' : r.channel === 'FBA' ? 'r_fba' : shipOpen(r) ? 'r_ship' : safeOk(r) ? 'r_safe' : safeProof(r) ? 'r_proof' : 'r_none';
   function pill(r) {
-    const b = bucket(r), [l, c] = b === 'pnd' ? ['P&D refund', '#475569'] : b === 'done' ? (RS(r) === 'approved_unpaid' ? ['Payment pending', '#15803d'] : ['Recovered', '#15803d']) : b === 'writtenoff' ? ['Written off', '#1f2f5c'] : b === 'recovery' || r.status === 'in_progress' ? ['In progress', '#8a5a10'] : ['Action required', '#b91c1c'];
+    const b = bucket(r), [l, c] = b === 'pnd' ? ['P&D refund', '#475569'] : b === 'back' ? ['Stock back', '#475569'] : b === 'done' ? (RS(r) === 'approved_unpaid' ? ['Payment pending', '#15803d'] : ['Recovered', '#15803d']) : b === 'writtenoff' ? ['Written off', '#1f2f5c'] : b === 'recovery' || r.status === 'in_progress' ? ['In progress', '#8a5a10'] : ['Action required', '#b91c1c'];
     return `<span class="lk-pill" style="color:${c}"><i></i>${RS(r) === 'none_possible' && b === 'done' ? 'Resolved' : l}</span>`;
   }
   function renderTotals() {
@@ -237,13 +241,13 @@
     const pendg = allClaims.filter(c => c.state === 'approved').reduce((a, c) => a + Number(c.amount_paid), 0);
     const cash = (inv || paid('amazon_shipping')) + paid('safe_t') + paid('fba_reimbursement');
     $('lkUnm').textContent = gbp0(sum(u)); $('lkUnmS').textContent = u.length + ' leaks need action · target £0';
-    $('lkInr').textContent = gbp0(sum(i)); $('lkInrS').textContent = i.length + ' claims filed, waiting on Amazon';
+    $('lkInr').textContent = gbp0(sum(i)); $('lkInrS').textContent = i.length + ' waiting on Amazon, nothing for us to do';
     $('lkRec').textContent = gbp0(cash + pendg); $('lkRecS').innerHTML = `<b>${gbp0(cash)}</b> paid · <b>${gbp0(pendg)}</b> approved, payment pending`;
     $('lkWo').textContent = gbp0(sum(w)); $('lkWoS').textContent = w.length + ' rejected, nothing left to try';
-    const R = [['r_ship', 'Shipping claim window', 'within 28 days of shipping', '#c2410c'], ['r_safe', 'SAFE-T eligible', 'meets every SAFE-T rule', '#a16207'], ['r_proof', 'SAFE-T, needs proof', 'no delivery record loaded', '#0369a1'], ['r_appeal', 'Appeal window', 'rejected, can still appeal', '#b91c1c'], ['r_fba', 'FBA', 'no claim window, Amazon pays or not', '#475569'], ['r_none', 'No route left', 'too late, or not SAFE-T eligible', '#111827']];
+    const R = [['r_ship', 'Shipping claim window', 'within 28 days of shipping', '#c2410c'], ['r_safe', 'SAFE-T eligible', 'meets every SAFE-T rule', '#a16207'], ['r_proof', 'SAFE-T, needs proof', 'no delivery record loaded', '#0369a1'], ['r_appeal', 'Appeal window', 'rejected, can still appeal', '#b91c1c'], ['r_fba', 'FBA, needs action', '', '#475569'], ['r_none', 'No route left', 'too late, or not SAFE-T eligible', '#111827']];
     $('lkBrk').innerHTML = '<div>Leaked, not managed: what can still be recovered</div>' + R.map(([k, l, d, c]) => {
       const x = rows.filter(r => route(r) === k), soon = ['r_safe', 'r_proof'].includes(k) ? x.filter(r => daysFrom(safeStart(r)) >= 53).length : k === 'r_ship' ? x.filter(r => daysFrom(r.ship_date) >= 25).length : 0;
-      return `<button style="--c:${c}" data-k="${k}" class="${filter === k ? 'on' : ''}"><b>${gbp0(sum(x))}</b><span>${l} · ${x.length}</span><small>${d}</small>${soon ? `<small style="color:#b91c1c;font-weight:700">${soon} close within ${k === 'r_ship' ? 3 : 7} days</small>` : ''}</button>`;
+      return `<button style="--c:${c}" data-k="${k}" class="${filter === k ? 'on' : ''}"><b>${gbp0(sum(x))}</b><span>${l} · ${x.length}</span><small>${k === 'r_fba' ? ['overdue', 'dispute', 'unsellable'].map(f => [x.filter(r => fbaFlag(r) === f).length, FBA[f][0].toLowerCase()]).filter(a => a[0]).map(a => a.join(' ')).join(' · ') : d}</small>${soon ? `<small style="color:#b91c1c;font-weight:700">${soon} close within ${k === 'r_ship' ? 3 : 7} days</small>` : ''}</button>`;
     }).join('');
     $('lkBrk').querySelectorAll('button').forEach(b => b.onclick = () => openF(b.dataset.k));
   }
@@ -255,7 +259,7 @@
     const first = rows.reduce((a, r) => r.occurred === 'refund' && r.event_date < a ? r.event_date : a, '9999');
     const part = k => first > k + '-01' ? ` <span class="lk-sub">from ${dt(first)}</span>` : '';
     const L = {};
-    rows.filter(r => !isPnd(r)).forEach(r => {
+    rows.filter(r => !isPnd(r) && bucket(r) !== 'back').forEach(r => {
       const k = (r.event_date || '').slice(0, 7); if (!k) return;
       const x = L[k] = L[k] || { n: 0, c: 0, r: 0, d: 0 };
       x.n++; x.c += Number(r.cost); x.r += Number(r.recovered);
@@ -287,7 +291,7 @@
 
   function renderChips() {
     const c = k => k === 'pending' ? pend.length : rows.filter(r => k === 'all' ? true : k === 'stock' ? stock(r) : k === 'paypend' ? RS(r) === 'approved_unpaid' : k === 'mine' ? (r.owner || '').toLowerCase() === ((window.currentUser || {}).firstName || '').toLowerCase() : bucket(r) === k).length;
-    const chips = [['unmanaged', 'Not managed'], ['recovery', 'In recovery'], ['done', 'Recovered'], ['writtenoff', 'Written off'], ['paypend', 'Payment pending'], ['pnd', 'P&D refunds'], ['stock', 'FBA lost or damaged'], ['pending', 'Refund pending'], ['mine', 'My queue'], ['all', 'All']];
+    const chips = [['unmanaged', 'Not managed'], ['recovery', 'In recovery'], ['done', 'Recovered'], ['writtenoff', 'Written off'], ['paypend', 'Payment pending'], ['pnd', 'P&D refunds'], ['back', 'FBA stock back'], ['stock', 'FBA lost or damaged'], ['pending', 'Refund pending'], ['mine', 'My queue'], ['all', 'All']];
     $('lkBrk').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === filter));
     $('lkChips').innerHTML = chips.map(([k, l]) => `<button class="lk-chip${filter === k ? ' on' : ''}" data-k="${k}">${l} · ${c(k)}</button>`).join('') +
       `<input class="lk-search" id="lkQ" placeholder="Search order, SKU, ASIN…" value="${esc(q)}" aria-label="Search">`;
@@ -311,7 +315,7 @@
       if (filter.startsWith('p_') && !(isPnd(r) && r.pnd_type === filter.slice(2))) return false;
       if (filter === 'paypend' && RS(r) !== 'approved_unpaid') return false;
       if (filter === 'mine' && (r.owner || '').toLowerCase() !== ((window.currentUser || {}).firstName || '').toLowerCase()) return false;
-      if (['unmanaged', 'recovery', 'done', 'writtenoff', 'pnd'].includes(filter) && bucket(r) !== filter) return false;
+      if (['unmanaged', 'recovery', 'done', 'writtenoff', 'pnd', 'back'].includes(filter) && bucket(r) !== filter) return false;
       if (q && ![r.order_id, r.sku, r.asin, r.product].some(x => (x || '').toLowerCase().includes(q))) return false;
       return true;
     });
@@ -349,7 +353,7 @@
       <td>${pill(r)}</td>
       <td>${recTag(r.recovery_status)}</td>
       <td>${esc(r.owner || '–')}</td>
-      <td>${esc(r.next_action || '')}</td></tr>`).join('') : `<tr><td colspan="9" class="lk-empty">Nothing here</td></tr>`;
+      <td>${esc(r.next_action || (bucket(r) === 'unmanaged' && FBA[fbaFlag(r)] ? FBA[fbaFlag(r)][1] : ''))}</td></tr>`).join('') : `<tr><td colspan="9" class="lk-empty">Nothing here</td></tr>`;
     $('lkRows').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { selId = tr.dataset.id; $('lkRows').querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); renderSide(true); });
   }
 
@@ -371,6 +375,7 @@
       else head = start ? leftTag(days - daysFrom(start), plus(start, days)) : tag(['No date', '#f1f5f9', '#475569']);
       if (!isFba) body.push(start ? `${startLabel} ${dt(start)} · window ${daysFrom(start) > days ? 'closed' : 'closes'} ${dt(plus(start, days))}` : `No ${startLabel.toLowerCase()} date yet`);
       if (route === 'safe_t' && !list.length && safeWhy(r) === 'proof') body.push('No delivery record: upload the shipping report for this date');
+      if (isFba && FBA[fbaFlag(r)]) { if (!list.length) head = tag([FBA[fbaFlag(r)][0], ...(['overdue', 'dispute'].includes(fbaFlag(r)) ? ['#fee2e2', '#991b1b'] : ['#f1f5f9', '#475569'])]); body.push(FBA[fbaFlag(r)][1] + (r.fba_due ? ' (' + dt(r.fba_due) + ')' : '') + (r.fba_return_reason ? '<br>Customer said: ' + esc(r.fba_return_reason.replace(/_/g, ' ').toLowerCase()) : '')); }
       list.forEach(c => {
         const p = [];
         if (c.state === 'paid' || c.state === 'approved') p.push((Number(c.amount_paid) < 0 ? '−' : '') + gbp(Math.abs(c.amount_paid)) + (Number(c.amount_paid) < 0 ? ' taken back' : c.state === 'paid' ? ' paid' : ' approved'));
