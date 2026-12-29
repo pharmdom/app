@@ -68,12 +68,12 @@
   <div class="lk-head">
     <div>
       <div class="lk-title">Leakage</div>
-      <div class="lk-sub">One line per order ID · refunds inc VAT, last 60 days</div>
+      <div class="lk-sub">One line per order ID · ex VAT, last 60 days</div>
     </div>
     <div class="lk-up">
-      <input type="file" id="lkFile" multiple accept=".csv,.xlsx,.xls" style="display:none">
-      <button class="lk-btn" id="lkUpBtn">Upload claim reports</button>
-      <div class="lk-msg lk-sub" id="lkUpMsg" role="status">Amazon Shipping report and SAFE-T export, as downloaded</div>
+      <input type="file" id="lkFile" multiple accept=".csv,.tsv,.txt,.xlsx,.xls" style="display:none">
+      <button class="lk-btn" id="lkUpBtn">Upload reports</button>
+      <div class="lk-msg lk-sub" id="lkUpMsg" role="status">Shipping report, SAFE-T export and returns report, as downloaded</div>
     </div>
   </div>
 
@@ -91,7 +91,7 @@
       <div class="lk-scroll">
         <table class="lk-t">
           <thead><tr>
-            <th scope="col">Order ID</th><th scope="col" class="num">Days since refund</th><th scope="col">Reason</th><th scope="col" class="num">£ cost</th><th scope="col" class="num">£ recouped</th>
+            <th scope="col">Order ID / reference</th><th scope="col" class="num" title="FBA stock lines count from the reimbursement date">Days since refund</th><th scope="col">Reason</th><th scope="col" class="num">£ cost ex VAT</th><th scope="col" class="num">£ recouped</th>
             <th scope="col">Status</th><th scope="col">Recovery</th><th scope="col">Owner</th><th scope="col">Next action</th>
           </tr></thead>
           <tbody id="lkRows"><tr><td colspan="9" class="lk-empty">Loading…</td></tr></tbody>
@@ -111,7 +111,7 @@
   const gbp = n => '£' + Number(n || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const gbp0 = n => '£' + Math.round(Number(n || 0)).toLocaleString('en-GB');
 
-  const OCC = { refund: 'Refund', replacement: 'Replacement', return_not_refunded: 'Return · not refunded' };
+  const OCC = { refund: 'Refund', replacement: 'Replacement', return_not_refunded: 'Return · not refunded', fba_lost_damaged: 'FBA stock lost or damaged', fba_payment_reversed: 'FBA payment taken back' };
   const STATUS = { action_required: ['Action required', '#b91c1c'], in_progress: ['In progress', '#1d4ed8'], resolved: ['Resolved', '#15803d'] };
   const REC = {
     not_filed: ['Not claimed', '#fef3c7', '#92400e'], filed: ['Filed', '#e0e7ff', '#3730a3'], approved_unpaid: ['Approved, unpaid', '#dbeafe', '#1e40af'],
@@ -154,7 +154,7 @@
     const open = rows.filter(r => r.status !== 'resolved').reduce((a, r) => a + Number(r.cost) - Number(r.recovered), 0);
     const overdue = rows.filter(r => r.status !== 'resolved' && r.due_date && new Date(r.due_date) < new Date(new Date().toDateString())).length;
     const rate = leaked ? rec / leaked * 100 : 0;
-    $('lkLeaked').textContent = gbp0(leaked); $('lkLeakedS').textContent = rows.length + ' orders';
+    $('lkLeaked').textContent = gbp0(leaked); $('lkLeakedS').textContent = rows.filter(r => !stock(r)).length + ' orders, ' + rows.filter(stock).length + ' FBA stock lines';
     $('lkRec').textContent = gbp0(rec);
     const due = rows.reduce((a, r) => a + (claims[r.order_id] || []).filter(c => c.state === 'approved').reduce((x, c) => x + Number(c.amount_paid), 0), 0);
     $('lkRecS').textContent = 'Plus ' + gbp0(due) + ' approved, not yet paid';
@@ -165,8 +165,8 @@
   }
 
   function renderChips() {
-    const c = k => rows.filter(r => k === 'all' ? true : k === 'toclaim' ? toClaim(r) : k === 'appeal' ? r.recovery_status === 'rejected_appeal_required' : k === 'mine' ? (r.owner || '').toLowerCase() === ((window.currentUser || {}).firstName || '').toLowerCase() : r.status === k).length;
-    const chips = [['action_required', 'Action required'], ['in_progress', 'In progress'], ['resolved', 'Resolved'], ['appeal', 'Appeal required'], ['toclaim', 'Shipping claim open'], ['mine', 'My queue'], ['all', 'All']];
+    const c = k => rows.filter(r => k === 'all' ? true : k === 'toclaim' ? toClaim(r) : k === 'stock' ? stock(r) : k === 'appeal' ? r.recovery_status === 'rejected_appeal_required' : k === 'mine' ? (r.owner || '').toLowerCase() === ((window.currentUser || {}).firstName || '').toLowerCase() : r.status === k).length;
+    const chips = [['action_required', 'Action required'], ['in_progress', 'In progress'], ['resolved', 'Resolved'], ['appeal', 'Appeal required'], ['toclaim', 'Shipping claim open'], ['stock', 'FBA lost or damaged'], ['mine', 'My queue'], ['all', 'All']];
     $('lkChips').innerHTML = chips.map(([k, l]) => `<button class="lk-chip${filter === k ? ' on' : ''}" data-k="${k}">${l} · ${c(k)}</button>`).join('') +
       `<input class="lk-search" id="lkQ" placeholder="Search order, SKU, ASIN…" value="${esc(q)}" aria-label="Search">`;
     $('lkChips').querySelectorAll('.lk-chip').forEach(b => b.onclick = () => { filter = b.dataset.k; renderChips(); renderRows(); });
@@ -178,11 +178,13 @@
     const [y, m, d] = date.split('-').map(Number), n = new Date();
     return Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(y, m - 1, d)) / 864e5);
   }
+  const stock = r => (r.occurred || '').startsWith('fba_');
   const live = (r, route) => (claims[r.order_id] || []).filter(c => c.route === route);
   const toClaim = r => r.channel === 'FBM' && r.status === 'action_required' && !!r.ship_date && daysFrom(r.ship_date) <= 28 && !live(r, 'amazon_shipping').length;
 
   function visible() {
     return rows.filter(r => {
+      if (filter === 'stock' && !stock(r)) return false;
       if (filter === 'toclaim' && !toClaim(r)) return false;
       if (filter === 'appeal' && r.recovery_status !== 'rejected_appeal_required') return false;
       if (filter === 'mine' && (r.owner || '').toLowerCase() !== ((window.currentUser || {}).firstName || '').toLowerCase()) return false;
@@ -205,6 +207,7 @@
   }
   function daysTag(r) {
     const d = daysSince(r); if (d === null) return '–';
+    if (r.channel === 'FBA') return `<span>${d}</span>`;
     const left = 60 - d, c = left < 0 ? ['#f1f5f9', '#475569'] : left <= 7 ? ['#fee2e2', '#991b1b'] : left <= 15 ? ['#fef3c7', '#92400e'] : null;
     const tip = left < 0 ? 'Past the 60-day SAFE-T window' : left + ' days left of the 60-day SAFE-T window';
     return c ? `<span class="lk-tag" style="background:${c[0]};color:${c[1]}" title="${tip}">${d}</span>` : `<span title="${tip}">${d}</span>`;
@@ -259,14 +262,14 @@
     const want = selId;
     const [{ data: notes }, { data: rets }] = await Promise.all([
       sb.from('leakage_notes').select('*').eq('leakage_id', r.id).order('created_at', { ascending: false }),
-      sb.from('returns_tracker').select('received,condition,status').eq('order_id', r.order_id)]);
+      sb.from('returns_tracker').select('received,condition,status,delivered_back').eq('order_id', r.order_id)]);
     if (want !== selId) return;
-    const ret = (rets || []).map(x => [x.received === 'Yes' ? 'Received' : x.received || 'Awaiting check', x.condition].filter(Boolean).join(', ')).join(' · ') || 'None logged';
+    const ret = (rets || []).map(x => [x.received === 'Yes' ? 'Checked in' : x.received || (x.status === 'Delivered' ? 'Delivered ' + dt(x.delivered_back) + ', not checked' : 'Not back yet'), x.condition].filter(Boolean).join(', ')).join(' · ') || 'None logged';
     const good = ['amazon_shipping', 'safe_t'].filter(k => live(r, k).some(c => ['paid', 'approved', 'filed'].includes(c.state)));
     const paidTwice = good.length === 2 && good.every(k => live(r, k).some(c => c.state === 'paid'));
     const ours = (r.source || '').includes('P&D refund log');
     const kv = [['SKU', r.sku], ['ASIN', r.asin], ['Product', r.product], ['Occurred', (OCC[r.occurred] || r.occurred) + (r.event_date ? ' · ' + dt(r.event_date) : '')], ['Refund', r.refund_type === 'partial' ? 'Partial' : r.refund_type === 'full' ? 'Full' : null], ['Refunded by', ours ? 'P&D' : null],
-      ['£ cost', gbp(r.cost)], ['£ recouped', gbp(r.recovered)], ['Tracking', r.tracking_id], ['Delivery', r.delivery_status ? r.delivery_status.replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase()) + (r.delivered_date ? ' · ' + dt(r.delivered_date) : '') : null], ['Left with', r.delivery_location ? r.delivery_location + (r.photo_available ? ' · photo' : '') : null], ['Return', ret]]
+      [stock(r) ? '£ stock cost' : '£ cost ex VAT', gbp(r.cost)], ...(stock(r) ? [['Units', r.units]] : [['Refunded inc VAT', r.cost_inc_vat == null ? null : gbp(r.cost_inc_vat) + (Number(r.vat_rate) ? '' : ' · 0% VAT')]]), ['£ recouped', gbp(r.recovered)], ['Tracking', r.tracking_id], ['Delivery', r.delivery_status ? r.delivery_status.replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase()) + (r.delivered_date ? ' · ' + dt(r.delivered_date) : '') : null], ['Left with', r.delivery_location ? r.delivery_location + (r.photo_available ? ' · photo' : '') : null], ['Return', ret]]
       .map(([k, v]) => `<div><div class="lk-k">${k}</div><div class="lk-v">${esc(v || '–')}</div></div>`).join('') + `<div><div class="lk-k">Customer messaged</div><div class="lk-v">${msgTag(r.customer_messaged)}</div></div>`;
     $('lkSide').innerHTML = `
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="font-size:17px;font-weight:800">${esc(r.order_id)}</div><span class="lk-muted">${esc(r.channel || '')}</span>${statusPill(r.status)}${recTag(r.recovery_status)}<span class="lk-sub">${esc(r.reason || '')}</span></div>
@@ -314,11 +317,16 @@
 
   async function readReport(file) {
     const X = await loadXlsx();
-    const wb = X.read(await file.arrayBuffer(), { type: 'array', raw: true });
-    const t = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    let wb;
+    if (/\.(tsv|txt)$/i.test(file.name)) {
+      const buf = await file.arrayBuffer(); let txt = new TextDecoder('utf-8').decode(buf);
+      if (txt.includes('\uFFFD')) txt = new TextDecoder('windows-1252').decode(buf);
+      wb = { SheetNames: ['r'], rows: txt.split(/\r?\n/).filter(Boolean).map(l => l.split('\t').map(c => /^".*"$/.test(c) ? c.slice(1, -1).replace(/""/g, '"') : c)) };
+    } else wb = X.read(await file.arrayBuffer(), { type: 'array', raw: true });
+    const t = wb.rows || X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
     const h = (t[0] || []).map(clean), need = c => { if (!h.includes(c)) throw new Error('column "' + c + '" is missing'); };
     const g = (row, c) => clean(row[h.indexOf(c)]);
-    const now = new Date().toISOString(), out = { claims: [], ship: [], unknown: new Set() };
+    const now = new Date().toISOString(), out = { claims: [], ship: [], returns: [], unknown: new Set() };
     if (h.includes('SAFE-T Claim ID')) {
       ['Order ID', 'SAFE-T claim state', 'Claim amount', 'Total Reimbursement amount', 'Claim Date', 'Appeal by/ Respond by date', 'Date of reimbursement'].forEach(need);
       out.kind = 'SAFE-T';
@@ -348,7 +356,20 @@
         o.f = { order_id: ref, ship_date: ukDate(g(x, 'Label Creation Date')), tracking_id: g(x, 'TrackingId') || null, delivery_status: st || null, delivered_date: ukDate(g(x, 'Delivered Date')), delivery_location: g(x, 'Delivery Location') || null, photo_available: g(x, 'Photo Available') === 'Y' };
       });
       out.ship = Object.values(by).filter(o => o.f).map(o => ({ ...o.f, delivery_status: o.f.delivery_status + (o.back ? ', return leg ' + o.back : '') }));
-    } else throw new Error('not an Amazon Shipping report or SAFE-T export');
+    } else if (h.includes('Amazon RMA ID')) {
+      // same record shape and row_key as the Returns page, so both uploads update the same lines
+      ['Order ID', 'Tracking ID', 'Return delivery date', 'Return request date', 'Resolution', 'Order Item ID', 'ASIN'].forEach(need);
+      out.kind = 'Returns';
+      const M = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+      const day = v => { const m = v.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})/); return m ? `${m[3]}-${String(M[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}` : isoDate(v); };
+      const map = new Map();
+      t.slice(1).forEach(x => {
+        const id = g(x, 'Order ID'); if (!id) return;
+        const dl = day(g(x, 'Return delivery date')), res = g(x, 'Resolution'), trk = g(x, 'Tracking ID'), key = 'C|' + (g(x, 'Amazon RMA ID') || id) + '|' + (g(x, 'Order Item ID') || g(x, 'ASIN'));
+        map.set(key, { row_key: key, return_type: 'Amazon customer return', order_id: id, tracking_id: trk, delivered_back: dl, status: dl ? 'Delivered' : 'In transit', sku: g(x, 'Merchant SKU') || null, asin: g(x, 'ASIN') || null, item_name: g(x, 'Item name') || null, qty_expected: parseInt(g(x, 'Return quantity')) || null, return_notes: !trk ? 'No return label yet' : ['RefundAtFirstScan', 'AutomatedRefund'].includes(res) ? 'Refunded before item checked - check contents' : null, request_date: day(g(x, 'Return request date')), source_status: g(x, 'Return request status') || null, last_upload_at: now });
+      });
+      out.returns = [...map.values()];
+    } else throw new Error('not a shipping, SAFE-T or returns report');
     out.claims = [...new Map(out.claims.map(c => [c.claim_id, c])).values()];
     return out;
   }
@@ -365,7 +386,8 @@
         const o = await readReport(f);
         for (let i = 0; i < o.claims.length; i += 500) { const { error } = await sb.from('leakage_claims').upsert(o.claims.slice(i, i + 500), { onConflict: 'route,claim_id' }); if (error) throw error; }
         for (let i = 0; i < o.ship.length; i += 500) { const { error } = await sb.rpc('leakage_update_shipping', { p_rows: o.ship.slice(i, i + 500) }); if (error) throw error; }
-        done.push(`${o.kind}: ${o.claims.length} claims` + (o.ship.length ? `, ${o.ship.length} deliveries` : ''));
+        for (let i = 0; i < o.returns.length; i += 500) { const { error } = await sb.from('returns_tracker').upsert(o.returns.slice(i, i + 500), { onConflict: 'row_key' }); if (error) throw error; }
+        done.push(`${o.kind}: ${o.returns.length ? o.returns.length + ' returns' : o.claims.length + ' claims'}` + (o.ship.length ? `, ${o.ship.length} deliveries` : ''));
         if (o.unknown.size) { bad = true; done.push('skipped unknown status ' + [...o.unknown].join(', ')); }
       } catch (err) { bad = true; done.push(f.name + ' failed: ' + err.message); }
     }
