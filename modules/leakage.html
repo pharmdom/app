@@ -213,6 +213,8 @@
         if (x.return_type === 'Amazon customer return' && !x.delivered_back && !['Yes', 'Partial', 'Written off'].includes(x.received) && x.request_date && (!waiting.has(x.order_id) || x.request_date < waiting.get(x.order_id))) waiting.set(x.order_id, x.request_date);
       });
     } catch (e) { $('lkRows').innerHTML = `<tr><td colspan="11" class="lk-empty">Couldn't load: ${esc(e.message)}</td></tr>`; return; }
+    // a parcel still moving is not a problem until day 10
+    rows = rows.filter(r => r.occurred !== 'courier_issue' || ['LOST', 'UNDELIVERABLE'].includes(ship0(r)) || !r.ship_date || daysFrom(r.ship_date) >= STUCK);
     claims = {}; stamps = {}; allClaims = cl;
     cl.forEach(c => { (claims[c.order_id] = claims[c.order_id] || []).push(c); if (!stamps[c.route] || c.updated_at > stamps[c.route]) stamps[c.route] = c.updated_at; });
     // an appeal deadline that has passed is a plain rejection
@@ -243,7 +245,8 @@
   // Where the parcel got to. Never scanned = Amazon has no record of receiving it, so no claim is possible.
   const ship0 = r => (r.delivery_status || '').split(',')[0];
   const unscanned = r => r.channel === 'FBM' && ['READY_FOR_RECEIVE', 'CARRIER_CANCELLED_PICKUP', 'PICKUP_CANCELLED'].includes(ship0(r));
-  const stuck = r => ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERY_ATTEMPTED'].includes(ship0(r)) && !!r.ship_date && daysFrom(r.ship_date) >= 5;
+  const STUCK = 10;   // days in transit before we treat a parcel as a problem
+  const stuck = r => ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERY_ATTEMPTED'].includes(ship0(r)) && !!r.ship_date && daysFrom(r.ship_date) >= STUCK;
   const parcel = r => r.channel !== 'FBM' ? '' : unscanned(r) ? 'unscanned' : ship0(r) === 'LOST' ? 'lost' : ship0(r) === 'UNDELIVERABLE' ? 'undel' : stuck(r) ? 'stuck' : delivered(r) ? 'delivered' : '';
   const courier = r => ['lost', 'undel', 'stuck'].includes(parcel(r)) && !isPnd(r);
   // Refunded but the item is not back: 30 days is Amazon's return window
@@ -371,7 +374,7 @@
     ['rec', 'Claim stage', v => Object.entries(REC).map(([k, a]) => [k, a[0]]).concat([['-', 'No claim yet']]), (r, x) => x === '-' ? !RS(r) : RS(r) === x],
     ['age', 'Days open', () => AGE, (r, x) => inAge(daysSince(r), x)],
     ['left', 'Days left', () => [['over', 'Overdue'], ['3', '3 days or fewer'], ['7', '7 days or fewer'], ['14', '14 days or fewer'], ['more', 'More than 14 days'], ['none', 'No deadline']], (r, x) => { const d = daysLeft(r); return x === 'none' ? d === null : d !== null && (x === 'over' ? d < 0 : x === 'more' ? d > 14 : d >= 0 && d <= Number(x)); }],
-    ['parcel', 'Parcel', () => [['lost', 'Lost'], ['undel', 'Undeliverable'], ['stuck', 'In transit 5+ days'], ['unscanned', 'Never scanned'], ['delivered', 'Delivered']], (r, x) => parcel(r) === x],
+    ['parcel', 'Parcel', () => [['lost', 'Lost'], ['undel', 'Undeliverable'], ['stuck', 'In transit 10+ days'], ['unscanned', 'Never scanned'], ['delivered', 'Delivered']], (r, x) => parcel(r) === x],
     ['ret', 'Return', () => [['late', 'Not sent back, 30+ days'], ['wait', 'Waiting for it'], ['missing', 'Tracked back, not received'], ['back', 'Back with us'], ['none', 'No return logged']], (r, x) => retState(r) === x],
     ['safe', 'Safe delivery', () => [['todo', 'To check'], ['yes', 'Yes, safe'], ['no', 'No, unsafe']], (r, x) => x === 'todo' ? needsPhoto(r) : r.safe_delivery === x],
     ['reason', 'Reason', v => uniq(v, r => r.reason || 'No reason'), (r, x) => (r.reason || 'No reason') === x],
@@ -659,7 +662,7 @@
           }
         }
         const st = g(x, 'Order status'), sd = ukDate(g(x, 'Label Creation Date')), fwd = g(x, 'Leg Type') !== 'REVERSE';
-        const bad = fwd && sd && (['LOST', 'UNDELIVERABLE'].includes(st) || ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERY_ATTEMPTED', 'READY_FOR_RECEIVE'].includes(st) && daysFrom(sd) >= 5);
+        const bad = fwd && sd && (['LOST', 'UNDELIVERABLE'].includes(st) || ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERY_ATTEMPTED', 'READY_FOR_RECEIVE'].includes(st) && daysFrom(sd) >= STUCK);
         if (!fwd) backLeg[ref] = st;
         if (bad && !mine.has(ref) && !/^\d+$/.test(id)) out.issues.push({ order_id: ref, ship_date: sd, tracking_id: g(x, 'TrackingId') || null, delivery_status: st, value: Number(g(x, 'Value(GBP)')) || 0, label_cost: Number(g(x, 'Label Cost(GBP)')) || null });
         if (!mine.has(ref) && !/^\d+$/.test(id)) return;
