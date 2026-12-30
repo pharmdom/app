@@ -170,7 +170,9 @@
   const PND = { out_of_stock: ['Out of stock', 'item never sent'], wrong_or_faulty: ['Wrong, damaged or faulty item', ''], returned: ['Customer return', 'item came back'], missing_item: ['Missing item', ''], other: ['Other', ''] };
   const isPnd = r => ours(r) && r.pnd_type !== 'courier';   // our own refunds for non-courier reasons: tracked, not leaks
   const shipOpen = r => r.channel === 'FBM' && !!r.ship_date && daysFrom(r.ship_date) <= 28 && !live(r, 'amazon_shipping').some(c => c.state !== 'cancelled');
-  // SAFE-T SOP: Amazon issued the refund, within 60 days, we shipped it, it was delivered, and the item has not come back.
+  // SAFE-T cannot be filed until 15 days after the refund
+  const SAFE_WAIT = 15, safeOpens = r => plus(safeStart(r) || r.event_date, SAFE_WAIT), safeEarly = r => daysFrom(safeStart(r) || r.event_date) < SAFE_WAIT;
+  // SAFE-T SOP: Amazon issued the refund, 15 to 60 days ago, we shipped it, it was delivered, and the item has not come back.
   const safeWhy = r => r.channel !== 'FBM' || r.occurred !== 'refund' ? 'na' : ours(r) ? 'We issued this refund ourselves' : daysFrom(safeStart(r)) > 60 ? 'late' : back.has(r.order_id) ? 'The item came back to us' : !r.delivery_status ? 'proof' : r.delivery_status.startsWith('DELIVERED') ? '' : 'Not delivered, so this is a shipping claim';
   // Safe delivery: what the delivery photo shows, checked by a person or the AI agent. Recorded only: it does not change the claim route.
   const delivered = r => (r.delivery_status || '').startsWith('DELIVERED');
@@ -210,6 +212,10 @@
     wh: ['Warehouse to check', 'Warehouse to check', 'Tracked back to us, but the warehouse has not checked it or cannot find it. Do not refund until they answer.', 'Warehouse to check first'],
     look: ['Check the order', 'Check the order', 'Only part came back, the box was empty, the item was used, or it was written off unchecked. Open the order and decide each one.', 'Open the order and decide'],
     transit: ['Still in transit', 'Still in transit', 'It may still arrive. Do not refund yet.', 'Chase the courier']
+  };
+  const SAFET = {
+    open: ['Ready to file', 'SAFE-T: ready to file', 'At least 15 days since the refund, and inside the 60 days. Includes appeals.'],
+    early: ['Too early', 'SAFE-T: too early', 'Refunded less than 15 days ago. Each one moves to Ready to file by itself on the date shown.']
   };
   const WRITE_OFF_FROM = '2026-12-29';   // rejections from this date on are closed by a person, not automatically
   const low = s => { if (!s) return ''; s = String(s).replace(/_/g, ' ').replace('DAMAGED BY FC', 'damaged by Amazon warehouse').trim(); s = s === s.toUpperCase() ? s.toLowerCase() : s.charAt(0).toLowerCase() + s.slice(1); return s.length > 62 ? s.slice(0, 60) + '…' : s; };
@@ -281,7 +287,7 @@
       st.sort((a, z) => (a.d || '') < (z.d || '') ? -1 : (a.d || '') > (z.d || '') ? 1 : a.o - z.o);
       const tl = st.map(x => [x.t, x.hide ? '' : dt(x.d), x.c]), end = (...a) => a.forEach(t => tl.push(t));
 
-      let what = refTxt, next = '', left = null, soon = false, chip = null, sort = 9999, amt = n2(Number(r.cost) - Number(r.recovered));
+      let what = refTxt, next = '', left = null, soon = false, chip = null, cust = '', sort = 9999, amt = n2(Number(r.cost) - Number(r.recovered));
       if (k === 'q1') {
         const d = 28 - daysFrom(r.ship_date);
         what = s0 === 'LOST' ? 'Lost by the courier' : s0 === 'UNDELIVERABLE' ? (/RETURNED/.test(r.delivery_status) ? 'Undeliverable, came back to us' : 'Undeliverable') : 'In transit ' + daysFrom(r.ship_date) + ' days';
@@ -292,7 +298,10 @@
         left = by ? -daysFrom(by) : null; sort = left ?? 9999; soon = left !== null && left <= 7;
         what = ap ? (k === 'safe' ? 'SAFE-T' : 'Claim') + ' rejected ' + dt(rej && rej.decision_date) : k === 'ship' && s0 === 'LOST' ? 'Lost, ' + low(refTxt) : k === 'ship' && s0 === 'UNDELIVERABLE' ? 'Undeliverable, ' + low(refTxt) : refTxt;
         next = ap ? 'Check or file the appeal' : k === 'ship' ? (photoState(r) === 'check' ? 'Check the photo, then file' : 'File the claim') : safeProof(r) ? 'Get delivery proof, then file' : 'File SAFE-T';
-        end([ap ? 'Appeal by' : k === 'ship' ? 'File claim by' : 'File SAFE-T by', dt(by), 'w'], ['Approved', '', 'n'], ['Paid', '', 'n']);
+        const early = k === 'safe' && !ap && safeEarly(r);
+        if (early) { next = 'Wait until ' + dt(safeOpens(r)); chip = 'Opens ' + dt(safeOpens(r)); soon = false; end(['SAFE-T opens', dt(safeOpens(r)), 'w']); }
+        if (k === 'safe') cust = early ? 'early' : 'open';
+        end([ap ? 'Appeal by' : k === 'ship' ? 'File claim by' : 'File SAFE-T by', dt(by), early ? 'n' : 'w'], ['Approved', '', 'n'], ['Paid', '', 'n']);
       } else if (k === 'fba') {
         what = stock(r) ? low(reason).replace(/^./, c => c.toUpperCase()) || 'Lost at Amazon' : ff === 'overdue' ? 'Never returned, Amazon has not paid' : ff === 'dispute' ? 'Marked customer damaged, customer disagrees' : ff === 'unsellable' ? 'Came back unsellable: damaged by Amazon warehouse' : refTxt;
         next = ff === 'dispute' ? 'Dispute it with Amazon' : 'Raise a case'; if (ff === 'overdue') { chip = 'Overdue'; sort = -daysFrom(r.fba_due); soon = true; }
@@ -316,7 +325,7 @@
 
       const veeqoVal = k === 'ship' && part && Number(r.parcel_value) > Number(r.cost) + 0.05 ? gbp(r.parcel_value) : '';
       if (r.occurred === 'courier_issue') seen.add(r.order_id);
-      put(k, { id: r.order_id, r, wk: w, stage: k, t: r.tracking_id || '', h: r.shipment_no || '', a: amt, left, chip, sort, soon, what, w: what, x: next, st: tl, photo: photoState(r), cust: k !== 'q1' ? '' : stuck(r) ? 'transit' : 'never', appeal: k === 'ship' && appeal || k === 'safe' && aRoute === 'safe' && appeal,
+      put(k, { id: r.order_id, r, wk: w, stage: k, t: r.tracking_id || '', h: r.shipment_no || '', a: amt, left, chip, sort, soon, what, w: what, x: next, st: tl, photo: photoState(r), cust: k !== 'q1' ? cust : stuck(r) ? 'transit' : 'never', appeal: k === 'ship' && appeal || k === 'safe' && aRoute === 'safe' && appeal,
         facts: [['Tracking', r.tracking_id], ['Claim ID', k === 'ship' || k === 'safe' ? (appeal && rej ? rej.claim_id : '') : k === 'wait' || k === 'closed' ? (cl[cl.length - 1] || {}).claim_id : ''], [k === 'closed' ? 'Amount' : part ? 'Refunded' : 'Claim value', k === 'q1' ? '' : gbp(amt)], ['Parcel value', veeqoVal], ['SKU', k === 'q1' || k === 'fba' ? r.sku : '']].filter(f => f[1]),
         f: [{ lost: 'Lost', undel: 'Undeliverable', stuck: 'In transit 10+ days', delivered: 'Delivered', unscanned: 'Never scanned' }[parcel(r)] || '', { late: 'Not sent back, 30+ days', wait: 'Waiting for return', back: 'Back with us', missing: 'Tracked back, not received' }[retState(r)] || '', r.replacement_order ? 'Replacement sent' : 'No replacement', reason || '', r.channel || ''] });
     }
@@ -343,7 +352,7 @@
     const M = {
       q1: ['To do', 'Working on it', 'Refunded', 'Replacement sent'],
       ship: x && x.appeal ? ['To do', 'Working on it', 'Appeal filed', 'Appeal rejected', 'Not claiming'] : ['To do', 'Working on it', 'Claim filed', 'Not claiming'],
-      safe: x && x.appeal ? ['To do', 'Working on it', 'Appeal filed', 'Appeal rejected', 'Not claiming'] : ['To do', 'Working on it', 'SAFE-T filed', 'Not claiming'],
+      safe: x && x.appeal ? ['To do', 'Working on it', 'Appeal filed', 'Appeal rejected', 'Not claiming'] : x && x.cust === 'early' ? ['To do', 'Working on it', 'Not claiming'] : ['To do', 'Working on it', 'SAFE-T filed', 'Not claiming'],
       fba: ['To do', 'Working on it', 'Case raised', 'Not claiming'],
       none: ['To do', 'Working on it', 'Item found', 'Customer chased', 'Close as lost', 'Move to Shipping', 'Move to SAFE-T'],
       wait: x && x.wk && x.wk.wait ? ['Waiting', ...(x.wk.status === 'Appeal filed' ? ['Appeal rejected'] : x.wk.status === 'Case raised' ? ['Case rejected'] : []), 'Put back in To do'] : ['Waiting'],
@@ -352,7 +361,7 @@
     return M[x.k];
   }
   const THEN = { 'Working on it': 'Stays here, marked with your name, so nobody else picks it up.', 'Refunded': 'Moves on to Claims if the courier is at fault, or to Closed.', 'Replacement sent': 'Moves on to Claims if the courier is at fault, or to Closed.', 'Claim filed': 'Moves to Waiting on Amazon.', 'Appeal filed': 'Moves to Waiting on Amazon.', 'SAFE-T filed': 'Moves to Waiting on Amazon.', 'Case raised': 'Moves to Waiting on Amazon.', 'Appeal rejected': 'Moves to SAFE-T if it is eligible, or to No claim left.', 'Case rejected': 'Moves to No claim left.', 'Not claiming': 'Moves to the next claim it is eligible for, or to No claim left.', 'Item found': 'Moves to Closed.', 'Customer chased': 'Stays here while you wait for the customer.', 'Close as lost': 'Moves to Closed as lost, with the reason.', 'Move to Shipping': 'Moves back to Shipping.', 'Move to SAFE-T': 'Moves back to SAFE-T.', 'Reopen': 'Goes back to where it was.', 'Put back in To do': 'Goes back to where it was.' };
-  const RULE = { all: ['All claims', 'Work from the top. The closest deadlines come first, and each order shows which claim to file.'], q1: ['Sort the customer', 'They paid and have no item or no refund. Not all are ready: start with Ready to refund.'], ship: ['Shipping claims', 'Customer is sorted and the courier is at fault. 28 days from shipping. Includes appeals.'], safe: ['SAFE-T claims', 'Amazon refunded it and it meets every rule. 60 days from the refund.'], fba: ['FBA claims', 'Amazon lost it, damaged it or never got it back, and has not paid us.'], none: ['No claim left', 'Amazon will not pay for these. Follow the next step, then close with the reason.'], wait: ['Waiting on Amazon', 'Filed and in progress. Nothing to do until Amazon decides.'], closed: ['Closed', 'Recovered, approved and awaiting payment, returned to stock, or lost.'], track: ['Tracked only', 'No Amazon claim: refunds we issued ourselves, FBA items back in stock, supplier claims handled separately, and parcels never scanned.'] };
+  const RULE = { all: ['All claims', 'Work from the top. The closest deadlines come first, and each order shows which claim to file.'], q1: ['Sort the customer', 'They paid and have no item or no refund. Not all are ready: start with Ready to refund.'], ship: ['Shipping claims', 'Customer is sorted and the courier is at fault. 28 days from shipping. Includes appeals.'], safe: ['SAFE-T claims', 'Amazon refunded it and it meets every rule. File from day 15 to day 60 after the refund.'], fba: ['FBA claims', 'Amazon lost it, damaged it or never got it back, and has not paid us.'], none: ['No claim left', 'Amazon will not pay for these. Follow the next step, then close with the reason.'], wait: ['Waiting on Amazon', 'Filed and in progress. Nothing to do until Amazon decides.'], closed: ['Closed', 'Recovered, approved and awaiting payment, returned to stock, or lost.'], track: ['Tracked only', 'No Amazon claim: refunds we issued ourselves, FBA items back in stock, supplier claims handled separately, and parcels never scanned.'] };
   const WHY = ['Nobody claimed in time', 'We refunded, so no SAFE-T', 'Claim turned down', 'Item came back', 'Customer never sent it back', 'Replacement not linked', 'Other'];
   const FN = ['Parcel', 'Return', 'Replacement', 'Reason', 'FBA or FBM'];
   const ICON = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
@@ -361,7 +370,7 @@
   const cur = x => x.wk && x.wk.stage === x.k ? x.wk.status : meta(x)[0];
   const copyBtn = (k, v, label) => `<button type="button" class="lk-cp" data-a="copy" data-k="${esc(k)}" data-v="${esc(v)}" data-fk="c${esc(k)}" aria-label="Copy ${esc(label)} ${esc(v)}">${S.copied === k ? 'Copied' : esc(v)}${ICON}</button>`;
   const o = (v, l, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
-  const shown = () => { const k = key(), q = S.q.trim().toLowerCase(); return (lists[k] || []).filter(x => (!q || (x.id + ' ' + x.t + ' ' + (x.r && x.r.replacement_order || '')).toLowerCase().includes(q)) && (k !== 'ship' || !S.safe || x.photo === S.safe || S.saved[x.id]) && (k !== 'q1' || !S.cust || x.cust === S.cust) && S.f.every((v, i) => !v || x.f[i] === v)); };
+  const shown = () => { const k = key(), q = S.q.trim().toLowerCase(); return (lists[k] || []).filter(x => (!q || (x.id + ' ' + x.t + ' ' + (x.r && x.r.replacement_order || '')).toLowerCase().includes(q)) && (k !== 'ship' || !S.safe || x.photo === S.safe || S.saved[x.id]) && (!['q1', 'safe'].includes(k) || !S.cust || x.cust === S.cust || k === 'safe' && S.saved[x.id]) && S.f.every((v, i) => !v || x.f[i] === v)); };
 
   function header() {
     const m = today().slice(0, 7), paid = rt => allClaims.filter(c => c.route === rt && c.state === 'paid' && (c.decision_date || '').startsWith(m)).reduce((a, c) => a + Number(c.amount_paid), 0);
@@ -378,10 +387,10 @@
       + (S.job !== 'claims' ? '' : `<div class="lk-kinds" role="group" aria-label="Claim type">${['all', ...KINDS].map(k => `<button class="lk-kind${S.kind === k ? ' on' : ''}" data-a="kind" data-k="${k}" data-fk="k${k}" aria-pressed="${S.kind === k}">${k === 'all' ? 'All' : KN[k]} <span>${L[k].length} · ${gbp0(sum(L[k]))}</span></button>`).join('')}</div>`));
   }
   function panel() {
-    const k = key(), [h, rule] = k === 'q1' && S.cust ? CUST[S.cust].slice(1) : RULE[k];
-    const safe = k === 'q1' ? `<div class="lk-row2" role="group" aria-label="Is a refund owed?">${['', ...Object.keys(CUST)].map(v => { const a = lists.q1.filter(x => !v || x.cust === v); return `<button class="lk-kind sq${S.cust === v ? ' on' : ''}" data-a="cust" data-k="${v}" data-fk="q${v}" aria-pressed="${S.cust === v}">${v ? CUST[v][0] : 'All'} <span>${a.length} · ${gbp0(sum(a))}</span></button>`; }).join('')}</div>` : k !== 'ship' ? '' : `<div class="lk-row2" role="group" aria-label="Safe delivery"><strong style="margin-right:6px">Safe delivery</strong>${[['', 'All'], ['check', 'To check'], ['yes', 'Safe'], ['no', 'Not safe'], ['none', 'No photo']].map(([v, l]) => `<button class="lk-kind sq${S.safe === v ? ' on' : ''}" data-a="safe" data-k="${v}" data-fk="s${v}" aria-pressed="${S.safe === v}">${l} <span>${lists.ship.filter(x => !v || x.photo === v).length}</span></button>`).join('')}</div>`;
-    const fl = !S.filters || k === 'ship' || k === 'q1' ? '' : `<div class="lk-fl">${FN.map((l, i) => `<label class="lk-f">${l}<select class="lk-in" data-a="filter" data-k="${i}" data-fk="f${i}">${o('', 'All')}${[...new Set((lists[k] || []).map(x => x.f[i]).filter(Boolean))].sort().map(v => o(v, v, S.f[i] === v)).join('')}</select></label>`).join('')}</div>`;
-    $('lkMain').innerHTML = `<section class="lk-panel"><div class="lk-ph"><div><h2>${h}</h2><div class="lk-sub">${rule}</div></div><input class="lk-in" type="search" id="lkQ" value="${esc(S.q)}" placeholder="Search order or tracking" aria-label="Search this list">${k === 'ship' || k === 'q1' ? '' : `<button class="lk-btn ghost" data-a="filters" data-fk="fb" aria-expanded="${S.filters}">Filters${S.f.some(Boolean) ? ' · on' : ''}</button>`}</div>${safe}${fl}<div id="lkBulk"></div><div class="lk-sx"><div><div class="lk-g lk-gh"><span></span><span>Order</span><span>What happened</span><span style="text-align:right">${k === 'q1' ? '£ inc VAT' : '£'}</span><span>Days left</span><span>Next step</span><span></span></div><div id="lkRows"></div></div></div><div class="lk-foot" id="lkFoot"></div></section>`;
+    const k = key(), [h, rule] = ['q1', 'safe'].includes(k) && S.cust ? (k === 'q1' ? CUST : SAFET)[S.cust].slice(1) : RULE[k];
+    const G = k === 'q1' ? CUST : SAFET, safe = k === 'q1' || k === 'safe' ? `<div class="lk-row2" role="group" aria-label="${k === 'q1' ? 'Is a refund owed?' : 'Can it be filed yet?'}">${['', ...Object.keys(G)].map(v => { const a = lists[k].filter(x => !v || x.cust === v); return `<button class="lk-kind sq${S.cust === v ? ' on' : ''}" data-a="cust" data-k="${v}" data-fk="q${v}" aria-pressed="${S.cust === v}">${v ? G[v][0] : 'All'} <span>${a.length} · ${gbp0(sum(a))}</span></button>`; }).join('')}</div>` : k !== 'ship' ? '' : `<div class="lk-row2" role="group" aria-label="Safe delivery"><strong style="margin-right:6px">Safe delivery</strong>${[['', 'All'], ['check', 'To check'], ['yes', 'Safe'], ['no', 'Not safe'], ['none', 'No photo']].map(([v, l]) => `<button class="lk-kind sq${S.safe === v ? ' on' : ''}" data-a="safe" data-k="${v}" data-fk="s${v}" aria-pressed="${S.safe === v}">${l} <span>${lists.ship.filter(x => !v || x.photo === v).length}</span></button>`).join('')}</div>`;
+    const fl = !S.filters || ['ship', 'q1', 'safe'].includes(k) ? '' : `<div class="lk-fl">${FN.map((l, i) => `<label class="lk-f">${l}<select class="lk-in" data-a="filter" data-k="${i}" data-fk="f${i}">${o('', 'All')}${[...new Set((lists[k] || []).map(x => x.f[i]).filter(Boolean))].sort().map(v => o(v, v, S.f[i] === v)).join('')}</select></label>`).join('')}</div>`;
+    $('lkMain').innerHTML = `<section class="lk-panel"><div class="lk-ph"><div><h2>${h}</h2><div class="lk-sub">${rule}</div></div><input class="lk-in" type="search" id="lkQ" value="${esc(S.q)}" placeholder="Search order or tracking" aria-label="Search this list">${['ship', 'q1', 'safe'].includes(k) ? '' : `<button class="lk-btn ghost" data-a="filters" data-fk="fb" aria-expanded="${S.filters}">Filters${S.f.some(Boolean) ? ' · on' : ''}</button>`}</div>${safe}${fl}<div id="lkBulk"></div><div class="lk-sx"><div><div class="lk-g lk-gh"><span></span><span>Order</span><span>What happened</span><span style="text-align:right">${k === 'q1' ? '£ inc VAT' : '£'}</span><span>Days left</span><span>Next step</span><span></span></div><div id="lkRows"></div></div></div><div class="lk-foot" id="lkFoot"></div></section>`;
     list();
   }
   function bulk() {
