@@ -243,7 +243,7 @@
 
     for (const r of rows) {
       const b = bucket(r), rt0 = route(r), w = recorded(r.order_id, r), pass = k => !!(w && (w.passed || []).includes(k)), forced = w && w.forced;
-      const s0 = ship0(r), fba = r.channel === 'FBA', ff = fbaFlag(r), cl = (claims[r.order_id] || []).filter(c => c.state !== 'cancelled'), rej = cl.filter(c => c.state === 'rejected').sort((a, z) => (a.decision_date || '') < (z.decision_date || '') ? 1 : -1)[0];
+      const s0 = ship0(r), fba = r.channel === 'FBA', ff = fbaFlag(r), cl = (claims[r.order_id] || []).filter(c => c.state !== 'cancelled'), rejAt = c => c.decision_date || c.filed_date || '', rej = cl.filter(c => c.state === 'rejected').sort((a, z) => rejAt(a) < rejAt(z) ? 1 : -1)[0];
       const ownNotBack = isPnd(r) && late(r) && !paidOut(r), appeal = rt0 === 'r_appeal', aRoute = appeal && r.recovery_route === 'safe_t' ? 'safe' : 'ship';
       const safeCan = (safeOk(r) || safeProof(r)) && !pass('safe');
       let k;
@@ -251,7 +251,7 @@
       else if (b === 'recovery') k = 'wait';
       else if (b === 'done') k = 'closed';
       else if (ownNotBack) k = 'none';
-      else if (b === 'writtenoff') k = rej && rej.decision_date >= WRITE_OFF_FROM ? 'none' : 'closed';
+      else if (b === 'writtenoff') k = rej && (rej.decision_date || rej.appeal_by || '') >= WRITE_OFF_FROM ? 'none' : 'closed';
       else if (b !== 'unmanaged') k = 'track';
       else if (fba) k = supplier(r) ? 'track' : pass('fba') ? 'none' : 'fba';
       else if (r.occurred === 'courier_issue' && courier(r) && !pass('q1') && !logged.has(r.order_id)) k = 'q1';
@@ -296,7 +296,7 @@
       } else if (k === 'ship' || k === 'safe') {
         const ap = appeal && aRoute === k, by = ap ? r.due_date : k === 'ship' ? r.ship_date && plus(r.ship_date, 28) : plus(safeStart(r) || r.event_date, 60);
         left = by ? -daysFrom(by) : null; sort = left ?? 9999; soon = left !== null && left <= 7;
-        what = ap ? (k === 'safe' ? 'SAFE-T' : 'Claim') + ' rejected ' + dt(rej && rej.decision_date) : k === 'ship' && s0 === 'LOST' ? 'Lost, ' + low(refTxt) : k === 'ship' && s0 === 'UNDELIVERABLE' ? 'Undeliverable, ' + low(refTxt) : refTxt;
+        what = ap ? (k === 'safe' ? 'SAFE-T' : 'Claim') + ' rejected' + (rej && rej.decision_date ? ' ' + dt(rej.decision_date) : '') : k === 'ship' && s0 === 'LOST' ? 'Lost, ' + low(refTxt) : k === 'ship' && s0 === 'UNDELIVERABLE' ? 'Undeliverable, ' + low(refTxt) : refTxt;
         next = ap ? 'Check or file the appeal' : k === 'ship' ? (photoState(r) === 'check' ? 'Check the photo, then file' : 'File the claim') : safeProof(r) ? 'Get delivery proof, then file' : 'File SAFE-T';
         const early = k === 'safe' && !ap && safeEarly(r);
         if (early) { next = 'Wait until ' + dt(safeOpens(r)); chip = 'Opens ' + dt(safeOpens(r)); soon = false; end(['SAFE-T opens', dt(safeOpens(r)), 'w']); }
