@@ -58,6 +58,7 @@
 .lk-tl i { display: block; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #94a3b8; background: #fff; margin-bottom: 6px; position: relative; }
 .lk-tl .g i { background: #2f7533; border-color: #2f7533; } .lk-tl .b i { background: #b42318; border-color: #b42318; } .lk-tl .w i { background: #fdeec6; border-color: #b7791f; }
 .lk-tl b { display: block; font-weight: 700; } .lk-tl .b b { color: #b42318; } .lk-tl .w b { color: #8a5a10; } .lk-tl .n b { color: #526077; } .lk-tl span { font-size: 13px; color: #526077; }
+.lk-ban { background: #fde047; color: #3f2d00; border-radius: 10px; padding: 12px 16px; font-size: 14px; font-weight: 600; margin-bottom: 14px; } .lk-ban b { display: block; font-size: 18px; letter-spacing: .02em; }
 .lk-warn { background: #fef3c7; color: #7a4d0b; border-radius: 10px; padding: 9px 12px; font-size: 13px; font-weight: 600; }
 .lk-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 28px; padding-top: 16px; border-top: 1px solid #e6ebf2; } .lk-2 h3 { margin: 0 0 10px; font-size: 14px; font-weight: 800; }
 .lk-kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 8px; } .lk-kv > span { font-size: 13px; color: #526077; }
@@ -118,7 +119,7 @@
     return Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(y, m - 1, d)) / 864e5);
   }
 
-  let rows = [], back = new Map(), waiting = new Map(), notRecv = new Set(), retRec = new Map(), allClaims = [], pend = [], credits = [], claims = {}, stamps = {}, logged = new Set();
+  let rows = [], back = new Map(), waiting = new Map(), notRecv = new Set(), retRec = new Map(), allClaims = [], pend = [], credits = [], claims = {}, stamps = {}, logged = new Set(), asked = new Set();
   let work = new Map(), canOps = false, lists = {}, orderRow = new Map();
   const S = { tab: 'todo', job: 'claims', kind: 'all', safe: '', cust: '', filters: false, f: ['', '', '', '', ''], q: '', n: 50, open: {}, tick: {}, draft: {}, saved: {}, err: {}, copied: '', hist: {}, month: '' };
 
@@ -140,6 +141,7 @@
       if (lg.error) throw lg.error;
       logged = new Set(lg.data || []);   // our own refunds log says the customer already has their money
       back = new Map(rt.filter(x => x.delivered_back || ['Yes', 'Partial'].includes(x.received)).map(x => [x.order_id, x.delivered_back]));
+      asked = new Set(rt.filter(x => x.return_type === 'Amazon customer return').map(x => x.order_id));   // a return request exists in Seller Central
       waiting = new Map(); notRecv = new Set(); retRec = new Map();
       rt.forEach(x => {
         if (x.delivered_back && x.received === 'Not received') notRecv.add(x.order_id);
@@ -207,15 +209,17 @@
   const KC = { ship: ['#e0e9ff', '#1e3a8a'], safe: ['#efe5fd', '#5b21b6'], fba: ['#ffe9d6', '#8a3b06'], none: ['#e2e8f0', '#334155'] };
   // Sort the customer: how sure we are that a refund is owed. [label, heading, rule, next step]
   const CUST = {
-    ready: ['Ready to refund', 'Ready to refund', 'The warehouse has the item, it is fine, and no refund shows. Glance at the order page, then refund.', 'Refund the customer'],
+    ready: ['Ready to refund', 'Ready to refund', 'The warehouse has the item, it is fine, and no refund shows. Open "View return": if Amazon says Pending refund, refund it.', 'Refund the customer'],
     never: ['Never delivered', 'Never delivered', 'Lost, undeliverable or sent back to us before the customer got it. Check the tracking first, then refund or resend.', 'Check tracking, then refund'],
     wh: ['Warehouse to check', 'Warehouse to check', 'Tracked back to us, but the warehouse has not checked it or cannot find it. Do not refund until they answer.', 'Warehouse to check first'],
     look: ['Check the order', 'Check the order', 'Only part came back, the box was empty, the item was used, or it was written off unchecked. Open the order and decide each one.', 'Open the order and decide'],
     transit: ['Still in transit', 'Still in transit', 'It may still arrive. Do not refund yet.', 'Chase the courier']
   };
-  const SAFET = {
-    open: ['Ready to file', 'SAFE-T: ready to file', 'At least 15 days since the refund, and inside the 60 days. Includes appeals.'],
-    early: ['Too early', 'SAFE-T: too early', 'Refunded less than 15 days ago. Each one moves to Ready to file by itself on the date shown.']
+  const WAITS = ['Waiting for Amazon', 'waiting for Amazon', 'Filed, no answer yet. As soon as Amazon answers, open the order and record Approved or rejected.'], APPEAL = ['To appeal', 'to appeal', 'Amazon said no. Appeal within 7 days if there is a good reason. It only leaves this list once the appeal is turned down.'];
+  const SUB = {
+    ship: { open: ['To file', 'Shipping: to file', 'Customer is sorted and the courier is at fault. 28 days from shipping.'], appeal: [APPEAL[0], 'Shipping: ' + APPEAL[1], APPEAL[2]], filed: [WAITS[0], 'Shipping: ' + WAITS[1], WAITS[2]] },
+    safe: { open: ['Ready to file', 'SAFE-T: ready to file', 'At least 15 days since the refund, and inside the 60 days.'], early: ['Too early', 'SAFE-T: too early', 'Refunded less than 15 days ago. Each one moves to Ready to file by itself on the date shown.'], appeal: [APPEAL[0], 'SAFE-T: ' + APPEAL[1], APPEAL[2]], filed: [WAITS[0], 'SAFE-T: ' + WAITS[1], WAITS[2]] },
+    fba: { open: ['To claim', 'FBA: to claim', 'Amazon lost it, damaged it or never got it back, and has not paid us.'], filed: [WAITS[0], 'FBA: ' + WAITS[1], 'Case raised, no answer yet.'] }
   };
   const WRITE_OFF_FROM = '2026-12-29';   // rejections from this date on are closed by a person, not automatically
   const low = s => { if (!s) return ''; s = String(s).replace(/_/g, ' ').replace('DAMAGED BY FC', 'damaged by Amazon warehouse').trim(); s = s === s.toUpperCase() ? s.toLowerCase() : s.charAt(0).toLowerCase() + s.slice(1); return s.length > 62 ? s.slice(0, 60) + '…' : s; };
@@ -228,9 +232,11 @@
     const w = work.get(id); if (!w) return null;
     const newer = (route, days) => stamps[route] && Date.parse(stamps[route]) > Date.parse(w.updated_at) + days * 864e5;
     const old = d => Date.now() > Date.parse(w.updated_at) + d * 864e5, has = route => r && live(r, route).some(c => c.state !== 'cancelled');
-    if (w.status === 'Claim filed') return has('amazon_shipping') ? null : newer('amazon_shipping', 2) ? { ...w, status: 'To do', doubt: "Marked as filed, but it isn't in Amazon's report" } : { ...w, wait: 'Shipping claim filed' };
-    if (w.status === 'SAFE-T filed') return has('safe_t') ? null : newer('safe_t', 2) ? { ...w, status: 'To do', doubt: "Marked as filed, but it isn't in Amazon's report" } : { ...w, wait: 'SAFE-T filed' };
-    if (w.status === 'Appeal filed') return r && !/^rejected/.test(r.recovery_status || '') ? null : old(30) ? { ...w, status: 'To do', doubt: 'Appealed 30 days ago, no answer recorded' } : { ...w, wait: 'Appeal filed' };
+    // The person's record leads. Amazon's report takes over once it shows the claim, and is only used to flag differences.
+    const rt = { ship: 'amazon_shipping', safe: 'safe_t', fba: 'fba_reimbursement' }[w.stage], on = st => r && live(r, rt).some(c => st.includes(c.state));
+    if (w.status === 'Claim filed' || w.status === 'SAFE-T filed') return has(rt) ? null : { ...w, wait: w.status === 'SAFE-T filed' ? 'SAFE-T filed' : 'Shipping claim filed', unseen: newer(rt, 2) };
+    if (w.status === 'Approved') return on(['paid', 'approved']) ? null : on(['rejected']) && newer(rt, 0) ? { ...w, status: 'To do', doubt: "Marked as approved, but Amazon's report says rejected" } : { ...w, approved: true, unseen: newer(rt, 7) };
+    if (w.status === 'Appeal filed') return r && !/^rejected/.test(r.recovery_status || '') && (/^(paid|approved)/.test(r.recovery_status || '') || newer(w.stage === 'safe' ? 'safe_t' : 'amazon_shipping', 0)) ? null : old(30) ? { ...w, status: 'To do', doubt: 'Appealed 30 days ago, no answer recorded' } : { ...w, wait: 'Appeal filed' };
     if (w.status === 'Case raised') return old(30) ? { ...w, status: 'To do', doubt: 'Case raised 30 days ago, not paid' } : { ...w, wait: 'Case raised' };
     return w;
   }
@@ -246,10 +252,21 @@
       const s0 = ship0(r), fba = r.channel === 'FBA', ff = fbaFlag(r), cl = (claims[r.order_id] || []).filter(c => c.state !== 'cancelled'), rejAt = c => c.decision_date || c.filed_date || '', rej = cl.filter(c => c.state === 'rejected').sort((a, z) => rejAt(a) < rejAt(z) ? 1 : -1)[0];
       const ownNotBack = isPnd(r) && late(r) && !paidOut(r), appeal = rt0 === 'r_appeal', aRoute = appeal && r.recovery_route === 'safe_t' ? 'safe' : 'ship';
       const safeCan = (safeOk(r) || safeProof(r)) && !pass('safe');
-      let k;
-      if (w && w.wait) k = 'wait';
-      else if (b === 'recovery') k = 'wait';
+      // A filed claim stays in its own list until Amazon pays, or the appeal is turned down
+      const RT = { ship: 'amazon_shipping', safe: 'safe_t' }, yf = cl.filter(c => c.state === 'filed').pop();
+      const manRej = !!(w && w.status === 'Claim rejected' && RT[w.stage] && b !== 'done' && !live(r, RT[w.stage]).some(c => ['rejected', 'paid', 'approved'].includes(c.state)));
+      const ownWait = isPnd(r) && !late(r) && !paidOut(r) && !back.has(r.order_id) && waiting.has(r.order_id);
+      let k, filed = false;
+      if (w && w.approved) k = 'closed';
+      else if (w && w.wait) { k = ['ship', 'safe', 'fba'].includes(w.stage) ? w.stage : 'ship'; filed = true; }
       else if (b === 'done') k = 'closed';
+      else if (manRej) k = w.stage;
+      else if (b === 'recovery' && fba && ff === 'waiting_return' && !RS(r)) k = 'wait';
+      else if (b === 'recovery') {
+        k = fba ? 'fba' : (yf ? yf.route : r.recovery_route) === 'safe_t' ? 'safe' : 'ship'; filed = true;
+        if (pass(k) && RT[k] && !(stamps[RT[k]] && Date.parse(stamps[RT[k]]) > Date.parse(w.updated_at))) { k = k === 'ship' && safeWhy(r) === '' && !live(r, 'safe_t').length && !pass('safe') ? 'safe' : 'none'; filed = false; }
+      }
+      else if (ownWait) k = 'wait';
       else if (ownNotBack) k = 'none';
       else if (b === 'writtenoff') k = rej && (rej.decision_date || rej.appeal_by || '') >= WRITE_OFF_FROM ? 'none' : 'closed';
       else if (b !== 'unmanaged') k = 'track';
@@ -288,45 +305,48 @@
       const tl = st.map(x => [x.t, x.hide ? '' : dt(x.d), x.c]), end = (...a) => a.forEach(t => tl.push(t));
 
       let what = refTxt, next = '', left = null, soon = false, chip = null, cust = '', sort = 9999, amt = n2(Number(r.cost) - Number(r.recovered));
-      if (k === 'q1') {
+      if (filed) {
+        const nm = k === 'safe' ? 'SAFE-T' : k === 'fba' ? 'Case' : 'Claim', since = w && w.wait ? w.updated_at : yf && yf.filed_date;
+        what = w && w.wait ? w.wait + ' ' + dt(w.updated_at) + (w.updated_by ? ' by ' + w.updated_by.split(' ')[0] : '') + (w.unseen ? ". Not in Amazon's report" : '') : yf ? nm + (r.recovery_status === 'appealed' ? ' appealed' : ' filed ' + dt(yf.filed_date)) : 'With Amazon';
+        if (w && w.wait) end([w.wait, dt(w.updated_at), 'g']);
+        cust = 'filed'; next = 'Wait for Amazon'; chip = since ? daysFrom(since) + ' waiting' : null; sort = 5000 - (since ? daysFrom(since) : 0); end(['Waiting for Amazon', '', 'w'], ['Paid', '', 'n']);
+      } else if (k === 'q1') {
         const d = 28 - daysFrom(r.ship_date);
         what = s0 === 'LOST' ? 'Lost by the courier' : s0 === 'UNDELIVERABLE' ? (/RETURNED/.test(r.delivery_status) ? 'Undeliverable, came back to us' : 'Undeliverable') : 'In transit ' + daysFrom(r.ship_date) + ' days';
         next = stuck(r) ? 'Chase the courier' : 'Check tracking, then refund'; if (r.cost_inc_vat) amt = n2(r.cost_inc_vat); chip = d < 0 ? 'Too late to claim' : d + ' to claim'; sort = d; soon = d <= 7;
         end([next, '', 'w'], ['Claim filed', '', 'n'], ['Paid', '', 'n']);
       } else if (k === 'ship' || k === 'safe') {
-        const ap = appeal && aRoute === k, by = ap ? r.due_date : k === 'ship' ? r.ship_date && plus(r.ship_date, 28) : plus(safeStart(r) || r.event_date, 60);
+        const ap = manRej || appeal && aRoute === k, by = manRej ? plus(String(w.updated_at).slice(0, 10), 7) : ap ? r.due_date : k === 'ship' ? r.ship_date && plus(r.ship_date, 28) : plus(safeStart(r) || r.event_date, 60);
         left = by ? -daysFrom(by) : null; sort = left ?? 9999; soon = left !== null && left <= 7;
-        what = ap ? (k === 'safe' ? 'SAFE-T' : 'Claim') + ' rejected' + (rej && rej.decision_date ? ' ' + dt(rej.decision_date) : '') : k === 'ship' && s0 === 'LOST' ? 'Lost, ' + low(refTxt) : k === 'ship' && s0 === 'UNDELIVERABLE' ? 'Undeliverable, ' + low(refTxt) : refTxt;
+        what = ap ? (k === 'safe' ? 'SAFE-T' : 'Claim') + ' rejected' + (manRej ? ' ' + dt(w.updated_at) + (w.updated_by ? ', recorded by ' + w.updated_by.split(' ')[0] : '') : rej && rej.decision_date ? ' ' + dt(rej.decision_date) : '') : k === 'ship' && s0 === 'LOST' ? 'Lost, ' + low(refTxt) : k === 'ship' && s0 === 'UNDELIVERABLE' ? 'Undeliverable, ' + low(refTxt) : refTxt;
         next = ap ? 'Check or file the appeal' : k === 'ship' ? (photoState(r) === 'check' ? 'Check the photo, then file' : 'File the claim') : safeProof(r) ? 'Get delivery proof, then file' : 'File SAFE-T';
         const early = k === 'safe' && !ap && safeEarly(r);
         if (early) { next = 'Wait until ' + dt(safeOpens(r)); chip = 'Opens ' + dt(safeOpens(r)); soon = false; end(['SAFE-T opens', dt(safeOpens(r)), 'w']); }
-        if (k === 'safe') cust = early ? 'early' : 'open';
+        cust = ap ? 'appeal' : early ? 'early' : 'open';
         end([ap ? 'Appeal by' : k === 'ship' ? 'File claim by' : 'File SAFE-T by', dt(by), early ? 'n' : 'w'], ['Approved', '', 'n'], ['Paid', '', 'n']);
       } else if (k === 'fba') {
         what = stock(r) ? low(reason).replace(/^./, c => c.toUpperCase()) || 'Lost at Amazon' : ff === 'overdue' ? 'Never returned, Amazon has not paid' : ff === 'dispute' ? 'Marked customer damaged, customer disagrees' : ff === 'unsellable' ? 'Came back unsellable: damaged by Amazon warehouse' : refTxt;
-        next = ff === 'dispute' ? 'Dispute it with Amazon' : 'Raise a case'; if (ff === 'overdue') { chip = 'Overdue'; sort = -daysFrom(r.fba_due); soon = true; }
+        cust = 'open'; next = ff === 'dispute' ? 'Dispute it with Amazon' : 'Raise a case'; if (ff === 'overdue') { chip = 'Overdue'; sort = -daysFrom(r.fba_due); soon = true; }
         end([next, '', 'w'], ['Reimbursed', '', 'n']);
       } else if (k === 'none') {
         if (ownNotBack) { what = `Not sent back. We refunded ${dt(ev)}, return asked for ${dt(waiting.get(r.order_id))}`; next = /return/i.test(reason || '') ? 'Warehouse to check' : 'Chase the customer'; end([next, '', 'w']); }
         else if (returned) { next = 'Warehouse to check'; end([next, '', 'w']); }
         else { next = 'Check why, then close'; end([!r.ship_date ? 'No original order found' : rej ? 'Claim turned down' : r.occurred === 'replacement' || ours(r) ? 'Shipping deadline passed, no claim on record' : 'Shipping and SAFE-T deadlines passed, no claim on record', '', 'b'], [next, '', 'w']); }
       } else if (k === 'wait') {
-        const y = cl.filter(c => c.state === 'filed').pop();
-        if (w && w.wait) { what = w.wait + ' ' + dt(w.updated_at) + (w.updated_by ? ' by ' + w.updated_by : ''); chip = daysFrom(w.updated_at) + ' waiting'; end([w.wait, dt(w.updated_at), 'g']); }
-        else if (y) { what = (y.route === 'safe_t' ? 'SAFE-T' : 'Shipping claim') + (r.recovery_status === 'appealed' ? ' appealed' : ' filed ' + dt(y.filed_date)); chip = daysFrom(y.filed_date) + ' waiting'; }
-        else if (ff === 'waiting_return') { what = 'Customer has until ' + dt(r.fba_due) + ' to return it'; left = -daysFrom(r.fba_due); }
-        else what = 'With Amazon';
-        next = 'Wait for Amazon'; sort = left ?? 9999; end(['Waiting for Amazon', '', 'w'], ['Paid', '', 'n']);
+        if (isPnd(r)) { what = `We refunded ${dt(ev)}, return asked for ${dt(waiting.get(r.order_id))}`; left = 30 - daysFrom(waiting.get(r.order_id)); }
+        else { what = 'Refunded, customer has until ' + dt(r.fba_due) + ' to return it'; left = -daysFrom(r.fba_due); }
+        next = 'Wait for the return'; sort = left ?? 9999; end(['Waiting for the return', '', 'w']);
       } else if (k === 'closed') {
-        const d = b === 'done', pd = r.recovery_status === 'approved_unpaid', ap = cl.find(c => c.state === 'approved');
+        const hand = w && w.approved, d = b === 'done' || hand, pd = hand || r.recovery_status === 'approved_unpaid', ap = cl.find(c => c.state === 'approved');
         next = d ? (pd ? 'Approved, payment due' : 'Recovered') : w && w.stage === 'none' ? (w.status === 'Item found' ? 'Item found' : 'Lost: ' + (w.why || 'closed')) : returned && b !== 'writtenoff' ? 'Returned to stock' : 'Written off';
-        chip = d ? (pd ? 'Approved' : 'Paid') : null; amt = n2(d ? (Number(r.recovered) || (ap && ap.amount_paid) || r.cost) : r.cost);
+        chip = d ? (pd ? 'Approved' : 'Paid') : null; if (hand) { what = `Approved ${dt(w.updated_at)}, recorded by ${(w.updated_by || '').split(' ')[0]}` + (w.unseen ? ". Not in Amazon's report" : ''); end(['Approved ' + gbp(w.amount), dt(w.updated_at), 'g'], ['Paid', '', 'n']); }
+        amt = n2(hand ? w.amount : d ? (Number(r.recovered) || (ap && ap.amount_paid) || r.cost) : r.cost);
       } else { what = b === 'unscanned' ? 'Never scanned by Amazon' : b === 'back' ? 'Item is back in FBA stock' : fba && supplier(r) ? 'Came back unsellable' + (reason ? ': ' + low(reason) : '') : refTxt; next = fba && supplier(r) ? 'Supplier claim, handled separately' : 'None'; }
 
       const veeqoVal = k === 'ship' && part && Number(r.parcel_value) > Number(r.cost) + 0.05 ? gbp(r.parcel_value) : '';
       if (r.occurred === 'courier_issue') seen.add(r.order_id);
-      put(k, { id: r.order_id, r, wk: w, stage: k, t: r.tracking_id || '', h: r.shipment_no || '', a: amt, left, chip, sort, soon, what, w: what, x: next, st: tl, photo: photoState(r), cust: k !== 'q1' ? cust : stuck(r) ? 'transit' : 'never', appeal: k === 'ship' && appeal || k === 'safe' && aRoute === 'safe' && appeal,
-        facts: [['Tracking', r.tracking_id], ['Claim ID', k === 'ship' || k === 'safe' ? (appeal && rej ? rej.claim_id : '') : k === 'wait' || k === 'closed' ? (cl[cl.length - 1] || {}).claim_id : ''], [k === 'closed' ? 'Amount' : part ? 'Refunded' : 'Claim value', k === 'q1' ? '' : gbp(amt)], ['Parcel value', veeqoVal], ['SKU', k === 'q1' || k === 'fba' ? r.sku : '']].filter(f => f[1]),
+      put(k, { id: r.order_id, r, wk: w, stage: k, t: r.tracking_id || '', h: r.shipment_no || '', a: amt, left, chip, sort, soon, what, w: what, x: next, st: tl, photo: photoState(r), cust: k !== 'q1' ? cust : stuck(r) ? 'transit' : 'never', appeal: !filed && (manRej || k === 'ship' && appeal || k === 'safe' && aRoute === 'safe' && appeal), byHand: !!(w && w.wait), filedAs: w && w.wait ? w.status : k === 'safe' ? 'SAFE-T filed' : k === 'fba' ? 'Case raised' : 'Claim filed',
+        facts: [['Tracking', r.tracking_id], ['Claim ID', filed ? (w && w.claim_ref || yf && yf.claim_id || '') : k === 'ship' || k === 'safe' ? (appeal && rej ? rej.claim_id : '') : k === 'wait' || k === 'closed' ? (cl[cl.length - 1] || {}).claim_id : ''], [k === 'closed' ? 'Amount' : part ? 'Refunded' : 'Claim value', k === 'q1' ? '' : gbp(amt)], ['Parcel value', veeqoVal], ['SKU', k === 'q1' || k === 'fba' ? r.sku : '']].filter(f => f[1]),
         f: [{ lost: 'Lost', undel: 'Undeliverable', stuck: 'In transit 10+ days', delivered: 'Delivered', unscanned: 'Never scanned' }[parcel(r)] || '', { late: 'Not sent back, 30+ days', wait: 'Waiting for return', back: 'Back with us', missing: 'Tracked back, not received' }[retState(r)] || '', r.replacement_order ? 'Replacement sent' : 'No replacement', reason || '', r.channel || ''] });
     }
 
@@ -349,46 +369,47 @@
   // ── What can be recorded in each place ──
   const own = ['', 'Shruti', 'Abrar', 'Tousif'];
   function meta(x) {
+    if (x.cust === 'filed') return [x.filedAs, 'Approved', x.filedAs === 'Appeal filed' ? 'Appeal rejected' : x.k === 'fba' ? 'Case rejected' : 'Claim rejected', ...(x.byHand ? ['Put back in To do'] : [])];
     const M = {
       q1: ['To do', 'Working on it', 'Refunded', 'Replacement sent'],
-      ship: x && x.appeal ? ['To do', 'Working on it', 'Appeal filed', 'Appeal rejected', 'Not claiming'] : ['To do', 'Working on it', 'Claim filed', 'Not claiming'],
-      safe: x && x.appeal ? ['To do', 'Working on it', 'Appeal filed', 'Appeal rejected', 'Not claiming'] : x && x.cust === 'early' ? ['To do', 'Working on it', 'Not claiming'] : ['To do', 'Working on it', 'SAFE-T filed', 'Not claiming'],
-      fba: ['To do', 'Working on it', 'Case raised', 'Not claiming'],
+      ship: x && x.appeal ? ['To do', 'Working on it', 'Appeal filed', 'Approved', 'Appeal rejected', 'Not claiming'] : ['To do', 'Working on it', 'Claim filed', 'Approved', 'Claim rejected', 'Not claiming'],
+      safe: x && x.appeal ? ['To do', 'Working on it', 'Appeal filed', 'Approved', 'Appeal rejected', 'Not claiming'] : x && x.cust === 'early' ? ['To do', 'Working on it', 'Not claiming'] : ['To do', 'Working on it', 'SAFE-T filed', 'Approved', 'Claim rejected', 'Not claiming'],
+      fba: ['To do', 'Working on it', 'Case raised', 'Approved', 'Not claiming'],
       none: ['To do', 'Working on it', 'Item found', 'Customer chased', 'Close as lost', 'Move to Shipping', 'Move to SAFE-T'],
-      wait: x && x.wk && x.wk.wait ? ['Waiting', ...(x.wk.status === 'Appeal filed' ? ['Appeal rejected'] : x.wk.status === 'Case raised' ? ['Case rejected'] : []), 'Put back in To do'] : ['Waiting'],
-      closed: x && x.wk && x.wk.stage && ['Item found', 'Close as lost', 'Refunded', 'Replacement sent'].includes(x.wk.status) ? ['Closed', 'Reopen'] : ['Closed'], track: ['Tracked']
+      wait: ['Waiting'],
+      closed: x && x.wk && x.wk.stage && ['Item found', 'Close as lost', 'Refunded', 'Replacement sent', 'Approved'].includes(x.wk.status) ? ['Closed', 'Reopen'] : ['Closed'], track: ['Tracked']
     };
     return M[x.k];
   }
-  const THEN = { 'Working on it': 'Stays here, marked with your name, so nobody else picks it up.', 'Refunded': 'Moves on to Claims if the courier is at fault, or to Closed.', 'Replacement sent': 'Moves on to Claims if the courier is at fault, or to Closed.', 'Claim filed': 'Moves to Waiting on Amazon.', 'Appeal filed': 'Moves to Waiting on Amazon.', 'SAFE-T filed': 'Moves to Waiting on Amazon.', 'Case raised': 'Moves to Waiting on Amazon.', 'Appeal rejected': 'Moves to SAFE-T if it is eligible, or to No claim left.', 'Case rejected': 'Moves to No claim left.', 'Not claiming': 'Moves to the next claim it is eligible for, or to No claim left.', 'Item found': 'Moves to Closed.', 'Customer chased': 'Stays here while you wait for the customer.', 'Close as lost': 'Moves to Closed as lost, with the reason.', 'Move to Shipping': 'Moves back to Shipping.', 'Move to SAFE-T': 'Moves back to SAFE-T.', 'Reopen': 'Goes back to where it was.', 'Put back in To do': 'Goes back to where it was.' };
-  const RULE = { all: ['All claims', 'Work from the top. The closest deadlines come first, and each order shows which claim to file.'], q1: ['Sort the customer', 'They paid and have no item or no refund. Not all are ready: start with Ready to refund.'], ship: ['Shipping claims', 'Customer is sorted and the courier is at fault. 28 days from shipping. Includes appeals.'], safe: ['SAFE-T claims', 'Amazon refunded it and it meets every rule. File from day 15 to day 60 after the refund.'], fba: ['FBA claims', 'Amazon lost it, damaged it or never got it back, and has not paid us.'], none: ['No claim left', 'Amazon will not pay for these. Follow the next step, then close with the reason.'], wait: ['Waiting on Amazon', 'Filed and in progress. Nothing to do until Amazon decides.'], closed: ['Closed', 'Recovered, approved and awaiting payment, returned to stock, or lost.'], track: ['Tracked only', 'No Amazon claim: refunds we issued ourselves, FBA items back in stock, supplier claims handled separately, and parcels never scanned.'] };
+  const THEN = { 'Working on it': 'Stays here, marked with your name, so nobody else picks it up.', 'Refunded': 'Moves on to Claims if the courier is at fault, or to Closed.', 'Replacement sent': 'Moves on to Claims if the courier is at fault, or to Closed.', 'Claim filed': 'Stays in this list, under Waiting for Amazon, until you record Amazon\'s answer.', 'Appeal filed': 'Stays in this list, under Waiting for Amazon, until you record Amazon\'s answer.', 'SAFE-T filed': 'Stays in this list, under Waiting for Amazon, until you record Amazon\'s answer.', 'Case raised': 'Stays in this list, under Waiting for Amazon, until you record Amazon\'s answer.', 'Approved': 'Moves to Closed as approved. Enter the amount Amazon approved.', 'Claim rejected': 'Stays in this list, under To appeal, with 7 days to appeal.', 'Appeal rejected': 'Moves to SAFE-T if it is eligible, or to No claim left.', 'Case rejected': 'Moves to No claim left.', 'Not claiming': 'Moves to the next claim it is eligible for, or to No claim left.', 'Item found': 'Moves to Closed.', 'Customer chased': 'Stays here while you wait for the customer.', 'Close as lost': 'Moves to Closed as lost, with the reason.', 'Move to Shipping': 'Moves back to Shipping.', 'Move to SAFE-T': 'Moves back to SAFE-T.', 'Reopen': 'Goes back to where it was.', 'Put back in To do': 'Goes back to where it was.' };
+  const RULE = { all: ['All claims', 'Work from the top. The closest deadlines come first, and each order shows which claim to file.'], q1: ['Sort the customer', 'They paid and have no item or no refund. Not all are ready: start with Ready to refund.'], ship: ['Shipping claims', 'Customer is sorted and the courier is at fault. 28 days from shipping. A claim stays here until Amazon pays it or turns down the appeal.'], safe: ['SAFE-T claims', 'Amazon refunded it and it meets every rule. File from day 15 to day 60 after the refund. A claim stays here until Amazon pays it or turns down the appeal.'], fba: ['FBA claims', 'Amazon lost it, damaged it or never got it back, and has not paid us.'], none: ['No claim left', 'Amazon will not pay for these. Follow the next step, then close with the reason.'], wait: ['Waiting on Customer', 'Refunded, and the customer still has time to send the item back. If the date passes, it moves to a claim or a chase by itself.'], closed: ['Closed', 'Recovered, approved and awaiting payment, returned to stock, or lost.'], track: ['Tracked only', 'No Amazon claim: refunds we issued ourselves, FBA items back in stock, supplier claims handled separately, and parcels never scanned.'] };
   const WHY = ['Nobody claimed in time', 'We refunded, so no SAFE-T', 'Claim turned down', 'Item came back', 'Customer never sent it back', 'Replacement not linked', 'Other'];
   const FN = ['Parcel', 'Return', 'Replacement', 'Reason', 'FBA or FBM'];
   const ICON = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
   const key = () => S.tab !== 'todo' ? S.tab : S.job === 'q1' ? 'q1' : S.kind;
   const sum = a => a.reduce((t, x) => t + x.a, 0);
-  const cur = x => x.wk && x.wk.stage === x.k ? x.wk.status : meta(x)[0];
+  const cur = x => x.wk && x.wk.stage === x.k && meta(x).includes(x.wk.status) ? x.wk.status : meta(x)[0];
   const copyBtn = (k, v, label) => `<button type="button" class="lk-cp" data-a="copy" data-k="${esc(k)}" data-v="${esc(v)}" data-fk="c${esc(k)}" aria-label="Copy ${esc(label)} ${esc(v)}">${S.copied === k ? 'Copied' : esc(v)}${ICON}</button>`;
   const o = (v, l, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
-  const shown = () => { const k = key(), q = S.q.trim().toLowerCase(); return (lists[k] || []).filter(x => (!q || (x.id + ' ' + x.t + ' ' + (x.r && x.r.replacement_order || '')).toLowerCase().includes(q)) && (k !== 'ship' || !S.safe || x.photo === S.safe || S.saved[x.id]) && (!['q1', 'safe'].includes(k) || !S.cust || x.cust === S.cust || k === 'safe' && S.saved[x.id]) && S.f.every((v, i) => !v || x.f[i] === v)); };
+  const shown = () => { const k = key(), q = S.q.trim().toLowerCase(); return (lists[k] || []).filter(x => (!q || (x.id + ' ' + x.t + ' ' + (x.r && x.r.replacement_order || '')).toLowerCase().includes(q)) && (k !== 'ship' || !S.safe || x.photo === S.safe || S.saved[x.id]) && (!S.cust || x.cust === S.cust || k !== 'q1' && S.saved[x.id]) && S.f.every((v, i) => !v || x.f[i] === v)); };
 
   function header() {
     const m = today().slice(0, 7), paid = rt => allClaims.filter(c => c.route === rt && c.state === 'paid' && (c.decision_date || '').startsWith(m)).reduce((a, c) => a + Number(c.amount_paid), 0);
-    const inv = credits.filter(c => c.paid_on.startsWith(m)).reduce((a, c) => a + Number(c.amount), 0), pendg = allClaims.filter(c => c.state === 'approved').reduce((a, c) => a + Number(c.amount_paid), 0);
+    const inv = credits.filter(c => c.paid_on.startsWith(m)).reduce((a, c) => a + Number(c.amount), 0), pendg = allClaims.filter(c => c.state === 'approved').reduce((a, c) => a + Number(c.amount_paid), 0) + [...work.keys()].map(id => recorded(id, orderRow.get(id))).filter(w => w && w.approved && String(w.updated_at).startsWith(m)).reduce((a, w) => a + Number(w.amount || 0), 0);
     $('lkRec').textContent = gbp0((inv || paid('amazon_shipping')) + paid('safe_t') + paid('fba_reimbursement') + pendg);
     const last = rows.reduce((a, r) => r.event_date > a ? r.event_date : a, '');
     $('lkAsOf').textContent = 'Last 60 days, ex VAT' + (last ? ' · latest refund ' + dt(last) : '');
   }
   function top() {
     const L = lists, soon = L.all.filter(x => x.soon && x.k !== 'fba').length, od = L.fba.filter(x => x.soon).length;
-    const tabs = [['todo', 'To do', L.q1.length + L.all.length], ['wait', 'Waiting on Amazon', L.wait.length], ['closed', 'Closed', L.closed.length], ['track', 'Tracked only', L.track.length]];
+    const tabs = [['todo', 'To do', L.q1.length + L.all.length], ['wait', 'Waiting on Customer', L.wait.length], ['closed', 'Closed', L.closed.length], ['track', 'Tracked only', L.track.length]];
     $('lkTop').innerHTML = `<div class="lk-tabs">${tabs.map(([k, l, n]) => `<button class="lk-tab${S.tab === k ? ' on' : ''}" data-a="tab" data-k="${k}" data-fk="t${k}" aria-pressed="${S.tab === k}">${l}<span>${n}</span></button>`).join('')}${canOps ? `<button class="lk-tab ops${S.tab === 'ops' ? ' on' : ''}" data-a="tab" data-k="ops" data-fk="tops" aria-pressed="${S.tab === 'ops'}">Ops View</button>` : ''}</div>`
-      + (S.tab !== 'todo' ? '' : `<div class="lk-tiles">${[['q1', '1. Sort the customer', L.q1, L.q1.filter(x => x.cust === 'ready').length + ' ready to refund. £ inc VAT', 0], ['claims', '2. Claims', L.all, [soon ? soon + ' close within 7 days' : '', od ? od + ' overdue' : ''].filter(Boolean).join(', ') || 'Nothing urgent', soon + od]].map(([k, l, a, s, hot]) => `<button class="lk-tile${S.job === k ? ' on' : ''}" data-a="job" data-k="${k}" data-fk="j${k}" aria-pressed="${S.job === k}"><span>${l}</span><span><b>${gbp0(sum(a))}</b>${a.length} orders</span><small class="${hot ? 'hot' : ''}">${s}</small></button>`).join('')}</div>`
+      + (S.tab !== 'todo' ? '' : `<div class="lk-tiles">${[['q1', '1. Sort the customer', L.q1, L.q1.filter(x => x.cust === 'ready').length + ' ready to refund. £ inc VAT', 0], ['claims', '2. Claims', L.all, [soon ? soon + ' close within 7 days' : '', od ? od + ' overdue' : '', L.all.filter(x => x.cust === 'filed').length + ' waiting for Amazon'].filter(Boolean).join(', '), soon + od]].map(([k, l, a, s, hot]) => `<button class="lk-tile${S.job === k ? ' on' : ''}" data-a="job" data-k="${k}" data-fk="j${k}" aria-pressed="${S.job === k}"><span>${l}</span><span><b>${gbp0(sum(a))}</b>${a.length} orders</span><small class="${hot ? 'hot' : ''}">${s}</small></button>`).join('')}</div>`
       + (S.job !== 'claims' ? '' : `<div class="lk-kinds" role="group" aria-label="Claim type">${['all', ...KINDS].map(k => `<button class="lk-kind${S.kind === k ? ' on' : ''}" data-a="kind" data-k="${k}" data-fk="k${k}" aria-pressed="${S.kind === k}">${k === 'all' ? 'All' : KN[k]} <span>${L[k].length} · ${gbp0(sum(L[k]))}</span></button>`).join('')}</div>`));
   }
   function panel() {
-    const k = key(), [h, rule] = ['q1', 'safe'].includes(k) && S.cust ? (k === 'q1' ? CUST : SAFET)[S.cust].slice(1) : RULE[k];
-    const G = k === 'q1' ? CUST : SAFET, safe = k === 'q1' || k === 'safe' ? `<div class="lk-row2" role="group" aria-label="${k === 'q1' ? 'Is a refund owed?' : 'Can it be filed yet?'}">${['', ...Object.keys(G)].map(v => { const a = lists[k].filter(x => !v || x.cust === v); return `<button class="lk-kind sq${S.cust === v ? ' on' : ''}" data-a="cust" data-k="${v}" data-fk="q${v}" aria-pressed="${S.cust === v}">${v ? G[v][0] : 'All'} <span>${a.length} · ${gbp0(sum(a))}</span></button>`; }).join('')}</div>` : k !== 'ship' ? '' : `<div class="lk-row2" role="group" aria-label="Safe delivery"><strong style="margin-right:6px">Safe delivery</strong>${[['', 'All'], ['check', 'To check'], ['yes', 'Safe'], ['no', 'Not safe'], ['none', 'No photo']].map(([v, l]) => `<button class="lk-kind sq${S.safe === v ? ' on' : ''}" data-a="safe" data-k="${v}" data-fk="s${v}" aria-pressed="${S.safe === v}">${l} <span>${lists.ship.filter(x => !v || x.photo === v).length}</span></button>`).join('')}</div>`;
+    const k = key(), [h, rule] = S.cust && (k === 'q1' ? CUST : SUB[k]) ? (k === 'q1' ? CUST : SUB[k])[S.cust].slice(1) : RULE[k];
+    const G = k === 'q1' ? CUST : SUB[k], stage = G ? `<div class="lk-row2" role="group" aria-label="${k === 'q1' ? 'Is a refund owed?' : 'Where the claim is'}">${['', ...Object.keys(G)].map(v => { const a = lists[k].filter(x => !v || x.cust === v); return `<button class="lk-kind sq${S.cust === v ? ' on' : ''}" data-a="cust" data-k="${v}" data-fk="q${v}" aria-pressed="${S.cust === v}">${v ? G[v][0] : 'All'} <span>${a.length} · ${gbp0(sum(a))}</span></button>`; }).join('')}</div>` : '', safe = stage + (k !== 'ship' ? '' : `<div class="lk-row2" role="group" aria-label="Safe delivery"><strong style="margin-right:6px">Safe delivery</strong>${[['', 'All'], ['check', 'To check'], ['yes', 'Safe'], ['no', 'Not safe'], ['none', 'No photo']].map(([v, l]) => `<button class="lk-kind sq${S.safe === v ? ' on' : ''}" data-a="safe" data-k="${v}" data-fk="s${v}" aria-pressed="${S.safe === v}">${l} <span>${lists.ship.filter(x => (!S.cust || x.cust === S.cust) && (!v || x.photo === v)).length}</span></button>`).join('')}</div>`);
     const fl = !S.filters || ['ship', 'q1', 'safe'].includes(k) ? '' : `<div class="lk-fl">${FN.map((l, i) => `<label class="lk-f">${l}<select class="lk-in" data-a="filter" data-k="${i}" data-fk="f${i}">${o('', 'All')}${[...new Set((lists[k] || []).map(x => x.f[i]).filter(Boolean))].sort().map(v => o(v, v, S.f[i] === v)).join('')}</select></label>`).join('')}</div>`;
     $('lkMain').innerHTML = `<section class="lk-panel"><div class="lk-ph"><div><h2>${h}</h2><div class="lk-sub">${rule}</div></div><input class="lk-in" type="search" id="lkQ" value="${esc(S.q)}" placeholder="Search order or tracking" aria-label="Search this list">${['ship', 'q1', 'safe'].includes(k) ? '' : `<button class="lk-btn ghost" data-a="filters" data-fk="fb" aria-expanded="${S.filters}">Filters${S.f.some(Boolean) ? ' · on' : ''}</button>`}</div>${safe}${fl}<div id="lkBulk"></div><div class="lk-sx"><div><div class="lk-g lk-gh"><span></span><span>Order</span><span>What happened</span><span style="text-align:right">${k === 'q1' ? '£ inc VAT' : '£'}</span><span>Days left</span><span>Next step</span><span></span></div><div id="lkRows"></div></div></div><div class="lk-foot" id="lkFoot"></div></section>`;
     list();
@@ -396,18 +417,20 @@
   function bulk() {
     const k = key(), T = (lists[k] || []).filter(x => S.tick[x.id]), el = $('lkBulk'); if (!el) return;
     el.className = 'lk-bulk' + (T.length ? ' on' : '');
-    const act = { q1: 'Refunded', ship: 'Claim filed', safe: 'SAFE-T filed', fba: 'Case raised' }[k], can = act && T.every(x => meta(x).includes(act));
+    const act = { q1: 'Refunded', ship: 'Claim filed', safe: 'SAFE-T filed', fba: 'Case raised' }[k], anyFiled = T.some(x => x.cust === 'filed'), can = act && !anyFiled && T.every(x => meta(x).includes(act));
     el.innerHTML = !T.length ? '<strong>Tick orders to act on several at once</strong>' : `<strong style="margin-right:6px">${T.length} ticked</strong><button class="lk-btn ghost" data-a="copy" data-k="bo" data-fk="bo" data-v="${esc(T.map(x => x.id).join('\n'))}">${S.copied === 'bo' ? 'Copied' : 'Copy order IDs'}</button><button class="lk-btn ghost" data-a="copy" data-k="bt" data-fk="bt" data-v="${esc(T.map(x => x.t).filter(Boolean).join('\n'))}">${S.copied === 'bt' ? 'Copied' : 'Copy tracking IDs'}</button>`
-      + (S.tab === 'todo' ? `<button class="lk-btn ghost" data-a="bulk" data-k="Working on it" data-fk="bw">Working on it</button>${can ? `<button class="lk-btn ghost" data-a="bulk" data-k="${act}" data-fk="ba">Mark as ${act.replace(/^(Claim|SAFE-T|Case) /, '').toLowerCase()}</button>` : ''}<select class="lk-in" data-a="assign" data-fk="as" aria-label="Assign to">${o('', 'Assign to…')}${own.slice(1).map(v => o(v, v)).join('')}</select>` : '') + `<button class="lk-btn ghost" data-a="untick" data-fk="bu">Clear ticks</button><span id="lkBulkMsg" class="lk-sub">${esc(S.err.bulk || '')}</span>`;
+      + (S.tab === 'todo' ? `${anyFiled ? '' : '<button class="lk-btn ghost" data-a="bulk" data-k="Working on it" data-fk="bw">Working on it</button>'}${can ? `<button class="lk-btn ghost" data-a="bulk" data-k="${act}" data-fk="ba">Mark as ${act.replace(/^(Claim|SAFE-T|Case) /, '').toLowerCase()}</button>` : ''}<select class="lk-in" data-a="assign" data-fk="as" aria-label="Assign to">${o('', 'Assign to…')}${own.slice(1).map(v => o(v, v)).join('')}</select>` : '') + `<button class="lk-btn ghost" data-a="untick" data-fk="bu">Clear ticks</button><span id="lkBulkMsg" class="lk-sub">${esc(S.err.bulk || '')}</span>`;
   }
   function row(x) {
-    const open = S.open[x.id], sv = S.saved[x.id], st = cur(x), w = x.wk, busy = !sv && w && w.stage === x.k && ['Working on it', 'Customer chased'].includes(w.status), l = x.chip ?? (x.left === null ? '–' : x.left < 0 ? 'Overdue' : x.left === 0 ? 'Today' : String(x.left));
+    const open = S.open[x.id], sv = S.saved[x.id], st = cur(x), w = x.wk, busy = !sv && w && x.cust !== 'filed' && w.stage === x.k && ['Working on it', 'Customer chased'].includes(w.status), l = x.chip ?? (x.left === null ? '–' : x.left < 0 ? 'Overdue' : x.left === 0 ? 'Today' : String(x.left));
     const nx = sv && sv !== 'Working on it' && sv !== 'To do' ? `<span class="lk-next fin">${esc(sv)}</span>` : busy || sv === 'Working on it' ? `<span class="lk-next busy">${esc(st)}${w && w.updated_by ? ' · ' + esc(w.updated_by.split(' ')[0]) : ''}</span>` : `<span class="lk-next">${esc(x.x)}</span>`;
     return `<div class="lk-r${sv && sv !== 'Working on it' && sv !== 'To do' ? ' done' : open ? ' open' : ''}"><div class="lk-g"><input type="checkbox" data-a="tick" data-id="${esc(x.id)}" data-fk="x${esc(x.id)}"${S.tick[x.id] ? ' checked' : ''} aria-label="Tick order ${esc(x.id)}"><div>${copyBtn(x.id, x.id, 'order ID')}</div><div>${KINDS.includes(x.k) && S.kind === 'all' ? `<span class="lk-kt" style="background:${KC[x.k][0]};color:${KC[x.k][1]}">${KN[x.k]}</span>` : ''}${esc(x.w)}</div><div class="lk-amt">${gbp(x.a)}</div><div><span class="lk-chipx${x.k === 'closed' && x.chip ? ' ok' : x.soon ? ' hot' : ''}">${esc(l)}</span></div><div>${nx}</div><button class="lk-btn ghost" style="color:#1d4ed8;font-weight:700" data-a="open" data-id="${esc(x.id)}" data-fk="o${esc(x.id)}" aria-expanded="${!!open}" aria-label="${open ? 'Close' : 'Open'} order ${esc(x.id)}">${open ? 'Close' : 'Open'}</button></div>${open ? detail(x) : ''}</div>`;
   }
+  // Seller Central's return for one order. With pending = true it only shows if Amazon also says the refund is still owed.
+  const returnUrl = (id, pending) => 'https://sellercentral.amazon.co.uk/manage/returns/mfn?searchTerm=' + id + '&~return_request_date%3Adr=preset%2C180%2C180%2Cday&sortBy=return_request_date&sortOrder=DESC&ref=sc_myr&' + (pending ? '~return_status=PendingRefund' : '');
   function detail(x) {
     const d = S.draft[x.id] || {}, w = x.wk || {}, r = x.r, here = w.stage === x.k, st = d.status ?? cur(x), v = (k, z) => esc(d[k] ?? z ?? ''), id = esc(x.id);
-    const links = [/^\d{3}-\d{7}-\d{7}$/.test(x.id) ? ['Open Amazon order', 'https://sellercentral.amazon.co.uk/orders-v3/order/' + x.id] : 0, x.h && x.t ? ['Open parcel and photo', 'https://ship.amazon.co.uk/shipments/' + x.h + '/' + x.t] : 0].filter(Boolean);
+    const links = [/^\d{3}-\d{7}-\d{7}$/.test(x.id) ? ['Open Amazon order', 'https://sellercentral.amazon.co.uk/orders-v3/order/' + x.id] : 0, asked.has(x.id) ? ['View return', returnUrl(x.id, x.k === 'q1')] : 0, x.h && x.t ? ['Open parcel and photo', 'https://ship.amazon.co.uk/shipments/' + x.h + '/' + x.t] : 0].filter(Boolean);
     const inp = (k, l, z, ph) => `<label class="lk-f">${l}<input class="lk-in" type="text" maxlength="200" data-a="draft" data-id="${id}" data-k="${k}" data-fk="d${k}${id}" value="${v(k, z)}" placeholder="${ph}"></label>`;
     const sel = (k, l, opts, val) => `<label class="lk-f">${l}<select class="lk-in" data-a="draft" data-id="${id}" data-k="${k}" data-fk="d${k}${id}">${opts.map(([a, b]) => o(a, b, String(a) === String(val))).join('')}</select></label>`;
     const good = r ? ['amazon_shipping', 'safe_t'].filter(k => live(r, k).some(c => ['paid', 'approved', 'filed'].includes(c.state))) : [];
@@ -416,10 +439,12 @@
     const fields = [sel('status', 'Status', meta(x).map(s => [s, s]), st),
       x.k === 'q1' ? inp('replacement_ref', 'Replacement order', w.replacement_ref || (r && r.replacement_order), '#P-') : '',
       ['ship', 'safe', 'fba'].includes(x.k) ? inp('claim_ref', x.k === 'fba' ? 'Amazon case ID' : x.k === 'safe' ? 'SAFE-T claim ID' : 'Claim ID', here ? w.claim_ref : '', 'From Amazon') : '',
+      st === 'Approved' && ['ship', 'safe', 'fba'].includes(x.k) ? `<label class="lk-f">Amount approved £<input class="lk-in" type="number" inputmode="decimal" min="0.01" step="0.01" data-a="draft" data-id="${id}" data-k="amount" data-fk="damount${id}" value="${v('amount')}" placeholder="What Amazon said"></label>` : '',
       x.k === 'ship' && r ? sel('safe', 'Safe delivery in photo?', [['', 'Not checked'], ['yes', 'Yes'], ['no', 'No']], d.safe ?? r.safe_delivery ?? '') + sel('safe_by', 'Checked by', [['person', 'Person'], ['ai_agent', 'AI agent']], d.safe_by ?? r.safe_checked_by ?? 'person') : '',
       x.k === 'none' ? sel('why', 'Why was it missed?', [['', 'Choose'], ...WHY.map(s => [s, s])], d.why ?? (here ? w.why : '') ?? '') : '',
       sel('owner', 'Owner', owners.map(s => [s, s || 'No owner']), who), inp('note', 'Note', '', 'For the next person')].join('');
-    return `<div class="lk-d"><ol class="lk-tl" aria-label="What happened">${x.st.map(([t, when, c], i) => `<li class="${c}${x.st[i + 1] && /[gb]/.test(x.st[i + 1][2]) ? ' on' : ''}"><i></i><b>${esc(t)}</b><span>${esc(when)}</span></li>`).join('')}</ol>${warn.map(t => `<div class="lk-warn">${esc(t)}</div>`).join('')}
+    const banner = x.k === 'q1' && x.cust === 'ready' ? `<div class="lk-ban"><b>RETURNED, NOT REFUNDED</b>The warehouse has checked it in. ${asked.has(x.id) ? 'View return should say "Pending refund". If it does not, check the order page before refunding.' : 'Check the order page, then refund.'}</div>` : '';
+    return `<div class="lk-d">${banner}<ol class="lk-tl" aria-label="What happened">${x.st.map(([t, when, c], i) => `<li class="${c}${x.st[i + 1] && /[gb]/.test(x.st[i + 1][2]) ? ' on' : ''}"><i></i><b>${esc(t)}</b><span>${esc(when)}</span></li>`).join('')}</ol>${warn.map(t => `<div class="lk-warn">${esc(t)}</div>`).join('')}
       <div class="lk-2"><div><h3>Click to copy</h3>${x.facts.map(([k, val]) => `<div class="lk-kv"><span>${k}</span><div>${copyBtn(x.id + k, String(val).replace('£', '£'), k)}</div></div>`).join('')}<div class="lk-links">${links.map(([l, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${l}&nbsp;↗</a>`).join('')}</div></div>
       <div><h3>Record what you did</h3><div class="lk-form">${fields}</div><div class="lk-save"><button class="lk-btn blue" data-a="save" data-id="${id}" data-fk="v${id}">${S.saved[x.id] ? 'Saved' : 'Save'}</button><span id="lkThen-${id}" class="${S.err[x.id] ? 'bad' : ''}" role="status">${esc(S.err[x.id] || (S.saved[x.id] ? 'Saved. It stays here until you change list, so nothing jumps.' : THEN[st] || ''))}</span></div>${hist(x)}</div></div></div>`;
   }
@@ -442,7 +467,7 @@
   function go(ch) { Object.assign(S, { n: 50, tick: {}, saved: {}, err: {} }, ch); build(); draw(); }
 
   // ── Saving ──
-  const EFFECT = (x, status) => { const s = x.k === 'wait' && x.wk ? x.wk.stage : x.k; return status === 'Appeal rejected' || status === 'Not claiming' || status === 'Case rejected' ? { pass: s } : x.k === 'q1' && ['Refunded', 'Replacement sent'].includes(status) ? { pass: 'q1' } : status === 'Move to Shipping' ? { force: 'ship' } : status === 'Move to SAFE-T' ? { force: 'safe' } : ['Reopen', 'Put back in To do'].includes(status) ? { reset: 'true' } : {}; };
+  const EFFECT = (x, status) => { const s = x.k; return status === 'Appeal rejected' || status === 'Not claiming' || status === 'Case rejected' ? { pass: s } : x.k === 'q1' && ['Refunded', 'Replacement sent'].includes(status) ? { pass: 'q1' } : status === 'Move to Shipping' ? { force: 'ship' } : status === 'Move to SAFE-T' ? { force: 'safe' } : ['Reopen', 'Put back in To do'].includes(status) ? { reset: 'true' } : {}; };
   async function save(xs, p) {
     const ids = xs.map(x => x.id);
     const { error } = await sb.rpc('leakage_save_work', { p_orders: ids, p });
@@ -451,13 +476,16 @@
     if (e2 || !data || data.length !== new Set(ids).size) return 'Saved, but it could not be read back. Refresh to check.';
     data.forEach(w => work.set(w.order_id, w));
     xs.forEach(x => { x.wk = recorded(x.id, x.r); S.saved[x.id] = p.status; delete S.draft[x.id]; delete S.err[x.id]; if ('safe' in p && x.r) { rows.filter(r => r.order_id === x.id).forEach(r => { r.safe_delivery = p.safe || null; r.safe_checked_by = p.safe ? p.safe_by : null; }); x.photo = photoState(x.r); } });
+    header();
     return '';
   }
   async function saveOne(x, btn) {
     const d = S.draft[x.id] || {}, w = x.wk || {}, status = d.status ?? cur(x);
     if (status === 'Close as lost' && !(d.why ?? (w.stage === x.k ? w.why : ''))) { S.err[x.id] = 'Choose why it was missed first.'; list(); return; }
-    const p = { stage: x.k === 'wait' && x.wk && x.wk.stage ? x.wk.stage : x.k, status, ...EFFECT(x, status) };
-    if (['Waiting', 'Closed', 'Tracked'].includes(status) && x.wk) { p.stage = x.wk.stage; p.status = x.wk.status; }
+    if (status === 'Approved' && !(Number(d.amount) > 0)) { S.err[x.id] = 'Enter the amount Amazon approved.'; list(); return; }
+    const p = { stage: x.k, status, ...EFFECT(x, status) };
+    if (['Waiting', 'Closed', 'Tracked'].includes(status) && x.wk) { p.stage = x.wk.stage; p.status = x.wk.status; if (x.wk.amount != null) p.amount = String(x.wk.amount); }
+    if (status === 'Approved') p.amount = String(Number(d.amount));
     ['claim_ref', 'replacement_ref', 'owner', 'note', 'why'].forEach(k => { if (d[k] !== undefined) p[k] = d[k]; });
     if (x.k === 'none' && p.why === undefined && w.stage === 'none' && w.why) p.why = w.why;
     if (x.k === 'ship' && x.r && (d.safe !== undefined || (d.safe_by !== undefined && x.r.safe_delivery))) { p.safe = d.safe ?? x.r.safe_delivery ?? ''; p.safe_by = d.safe_by ?? x.r.safe_checked_by ?? 'person'; }
@@ -465,7 +493,7 @@
     const e = await save([x], p); if (e) S.err[x.id] = 'Not saved: ' + e;
     top(); list(); if (!e) { if (key() === 'ship') safeCounts(); loadHist(x); }
   }
-  const safeCounts = () => document.querySelectorAll('#lkMain [data-a=safe]').forEach(b => { b.querySelector('span').textContent = lists.ship.filter(x => !b.dataset.k || x.photo === b.dataset.k).length; });
+  const safeCounts = () => document.querySelectorAll('#lkMain [data-a=safe]').forEach(b => { b.querySelector('span').textContent = lists.ship.filter(x => (!S.cust || x.cust === S.cust) && (!b.dataset.k || x.photo === b.dataset.k)).length; });
   async function saveMany(p) {
     const T = (lists[key()] || []).filter(x => S.tick[x.id]); if (!T.length) return;
     const bad = [];
@@ -509,6 +537,7 @@
       const id = b.dataset.id; (S.draft[id] = S.draft[id] || {})[b.dataset.k] = b.value; delete S.err[id]; delete S.saved[id];
       const sb1 = page.querySelector(`[data-a=save][data-id="${CSS.escape(id)}"]`); if (sb1) sb1.textContent = 'Save';
       const t = $('lkThen-' + id); if (t) { t.className = ''; const x = (lists[key()] || []).find(i => i.id === id); t.textContent = THEN[S.draft[id].status ?? cur(x)] || ''; }
+      if (b.dataset.k === 'status') list();
     }
   });
   // see what colleagues have picked up, without moving anything on screen
@@ -540,17 +569,17 @@
   const PN = { out_of_stock: 'Out of stock', wrong_or_faulty: 'Wrong, damaged or faulty item', returned: 'Customer return', missing_item: 'Missing item', other: 'Other' };
   function ops() {
     const place = new Map(); ['q1', 'ship', 'safe', 'fba', 'none', 'wait', 'closed', 'track'].forEach(k => lists[k].forEach(x => x.r && place.set(x.r.id, x)));
-    const got = r => { const ap = live(r, 'amazon_shipping').concat(live(r, 'safe_t')).filter(c => c.state === 'approved').reduce((a, c) => a + Number(c.amount_paid), 0); return Math.min(Number(r.cost), Number(r.recovered) || (r.recovery_status === 'approved_unpaid' ? ap || Number(r.cost) : 0)); };
+    const got = r => { const hw = orderRow.get(r.order_id) === r && recorded(r.order_id, r); if (hw && hw.approved) return Math.min(Number(r.cost), Number(hw.amount) || 0); const ap = live(r, 'amazon_shipping').concat(live(r, 'safe_t')).filter(c => c.state === 'approved').reduce((a, c) => a + Number(c.amount_paid), 0); return Math.min(Number(r.cost), Number(r.recovered) || (r.recovery_status === 'approved_unpaid' ? ap || Number(r.cost) : 0)); };
     const months = [...new Set(rows.map(r => (r.event_date || '').slice(0, 7)).filter(Boolean))].sort(), mn = m => new Date(m + '-15').toLocaleDateString('en-GB', { month: 'long' }), inM = r => !S.month || (r.event_date || '').startsWith(S.month);
     const item = r => {
       const x = place.get(r.id), k = x && x.k, c = Number(r.cost), g = got(r), rest = Math.max(0, c - g), v = { r, x, cost: c, rec: g, wait: 0, todo: 0, sup: 0, lost: 0 };
-      v[k === 'wait' ? 'wait' : k === 'track' ? 'sup' : k === 'none' || k === 'closed' ? 'lost' : 'todo'] += rest; return v;
+      v[k === 'wait' || x && x.cust === 'filed' ? 'wait' : k === 'track' ? 'sup' : k === 'none' || k === 'closed' ? 'lost' : 'todo'] += rest; return v;
     };
     // leaks only: not our own refunds, not stock that came back, not parcels never scanned
     const isLeak = r => { const b = bucket(r), x = place.get(r.id); return x && !isPnd(r) && b !== 'back' && b !== 'unscanned' && !/^(Returned to stock|Item found)$/.test(x.x); };
     const every = rows.filter(isLeak).map(item), L = every.filter(v => inM(v.r)), T = a => a.reduce((t, v) => { ['cost', 'rec', 'wait', 'todo', 'sup', 'lost'].forEach(k => t[k] += v[k]); t.n++; return t; }, { n: 0, cost: 0, rec: 0, wait: 0, todo: 0, sup: 0, lost: 0 });
     const t = T(L), pc = (a, b) => b ? Math.round(a / b * 100) + '%' : '–', group = (a, f) => { const m = {}; a.forEach(v => (m[f(v)] = m[f(v)] || []).push(v)); return Object.entries(m).map(([k, v]) => [k, T(v), v]).sort((p, q) => q[1].cost - p[1].cost); };
-    const SEG = [['rec', 'Recovered'], ['wait', 'Waiting on Amazon'], ['todo', 'Still to claim or sort'], ['sup', 'Claimed from supplier'], ['lost', 'Lost']];
+    const SEG = [['rec', 'Recovered'], ['wait', 'Waiting on Amazon or customer'], ['todo', 'Still to claim or sort'], ['sup', 'Claimed from supplier'], ['lost', 'Lost']];
     const causes = group(L, v => cause(v.r)), max = Math.max(1, ...causes.map(c => c[1].cost));
     const bar = g => `<div class="lk-hb" role="img" aria-label="${SEG.map(([k, l]) => l + ' ' + gbp0(g[k])).join(', ')}" title="${SEG.filter(([k]) => g[k] >= .5).map(([k, l]) => l + ' ' + gbp0(g[k])).join('\n')}" style="width:${Math.max(2, g.cost / max * 100)}%;min-width:0">${SEG.filter(([k]) => g[k] >= .5).map(([k]) => `<i style="--c:${OC[k]};flex:${g[k]} 1 0"></i>`).join('')}</div>`;
     const why = group(L.filter(v => v.lost > .005), v => { const c = (claims[v.r.order_id] || []).filter(c => c.state !== 'cancelled'), w = v.x.wk; return v.rec ? 'Paid less than it cost us' : w && w.stage === 'none' && w.why ? w.why : c.some(c => c.state === 'rejected') ? 'Claim turned down' : v.r.channel === 'FBA' ? 'FBA part refund, nothing to send back' : back.has(v.r.order_id) ? 'Item tracked back, not confirmed' : 'No claim made before the deadline'; }).map(([k, , v]) => [k, v.length, v.reduce((a, x) => a + x.lost, 0)]).sort((a, b) => b[2] - a[2]);
@@ -562,7 +591,7 @@
     const soon = lists.all.filter(x => x.soon);
     $('lkMain').innerHTML = `<div class="lk-ops">
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div style="flex:1 1 280px"><div class="lk-boxt" style="font-size:17px">Ops View</div><div class="lk-sub">For viewing only. Leaks by the month they happened, ex VAT.</div></div><div class="lk-kinds" role="group" aria-label="Month">${['', ...months].map(m => `<button class="lk-kind sq${S.month === m ? ' on' : ''}" data-a="month" data-k="${m}" data-fk="m${m}" aria-pressed="${S.month === m}">${m ? mn(m) : 'Last 60 days'}</button>`).join('')}</div></div>
-      ${[['Leaked', t.cost, t.n + ' orders'], ['Recovered', t.rec, pc(t.rec, t.cost) + ' of what leaked'], ['Still open', t.wait + t.todo, `${gbp0(t.todo)} for us to do, ${gbp0(t.wait)} with Amazon`], ['Lost', t.lost, pc(t.lost, t.cost) + ' of what leaked']].map(([l, v, s]) => `<div class="lk-oc lk-kpi h3"><small>${l}</small><b>${gbp0(v)}</b><small>${s}</small></div>`).join('')}
+      ${[['Leaked', t.cost, t.n + ' orders'], ['Recovered', t.rec, pc(t.rec, t.cost) + ' of what leaked'], ['Still open', t.wait + t.todo, `${gbp0(t.todo)} for us to do, ${gbp0(t.wait)} waiting`], ['Lost', t.lost, pc(t.lost, t.cost) + ' of what leaked']].map(([l, v, s]) => `<div class="lk-oc lk-kpi h3"><small>${l}</small><b>${gbp0(v)}</b><small>${s}</small></div>`).join('')}
       <div class="lk-oc"><h3>Where every £ stands</h3><p>${soon.length ? `${gbp0(sum(soon))} across ${soon.length} claims closes within 7 days or is overdue` : 'No claim closes in the next 7 days'}</p><div class="lk-stack" role="img" aria-label="${SEG.map(([k, l]) => l + ' ' + gbp0(t[k])).join(', ')}">${SEG.filter(([k]) => t[k] >= .5).map(([k, l]) => `<i title="${l} ${gbp0(t[k])}" style="--c:${OC[k]};flex:${t[k]} 1 0"></i>`).join('')}</div><div class="lk-leg">${SEG.map(([k, l]) => `<div style="--c:${OC[k]}">${l}<b>${gbp0(t[k])}</b>${pc(t[k], t.cost)}</div>`).join('')}</div></div>
       <div class="lk-oc"><h3>What is leaking</h3><p>Bar length is the £ leaked, coloured as above</p><table class="lk-ot"><tr><th>Cause</th><th>Orders</th><th>Leaked</th><th class="l" style="width:36%"></th><th>Recovered</th><th>Still open</th><th>Lost</th></tr>${causes.map(([k, g]) => `<tr><td>${esc(k)}</td><td>${g.n}</td><td><b>${gbp0(g.cost)}</b></td><td class="l">${bar(g)}</td><td>${pc(g.rec, g.cost)}</td><td>${gbp0(g.wait + g.todo)}</td><td>${gbp0(g.lost)}</td></tr>`).join('')}</table></div>
       <div class="lk-oc h6"><h3>Month by month</h3><p>${first.slice(8) !== '01' && months.length ? mn(months[0]) + ' only starts on ' + dt(first) : 'Leaked and recovered'}</p><div class="lk-cols">${byM.map(([m, g]) => `<div>${[['cost', '#94a3b8'], ['rec', OC.rec]].map(([k, c]) => `<span title="${mn(m)}: ${k === 'cost' ? 'leaked' : 'recovered'} ${gbp0(g[k])}">${gbp0(g[k])}<i style="--c:${c};height:${g[k] / mm * 78}%"></i></span>`).join('')}</div>`).join('')}</div><div class="lk-colx">${byM.map(([m, g]) => `<div>${mn(m)} · ${pc(g.rec, g.cost)} back</div>`).join('')}</div><div class="lk-leg" style="grid-template-columns:auto auto 1fr"><div style="--c:#94a3b8">Leaked</div><div style="--c:${OC.rec}">Recovered</div></div>
